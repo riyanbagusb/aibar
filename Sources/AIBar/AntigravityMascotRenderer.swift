@@ -3,7 +3,9 @@ import CoreGraphics
 
 /// Procedural 30 fps renderer using the curved Google Antigravity logo (`antigravity-gradient-logo.svg`)
 /// with multi-color gradient mesh and zero-gravity motion states matching `MascotMood`.
+@MainActor
 enum AntigravityMascotRenderer {
+    @MainActor
     private enum Palette {
         static let blue = rgb(0x3186FF)
         static let green = rgb(0x00B95C)
@@ -14,6 +16,22 @@ enum AntigravityMascotRenderer {
         static let white = rgb(0xF4F1EA)
 
         static let fourColors: [CGColor] = [blue, green, yellow, red]
+
+        static let greenGlow = makeGlow(green, alpha: 0.92)
+        static let redGlow = makeGlow(red, alpha: 0.92)
+        static let yellowGlow = makeGlow(yellow, alpha: 0.92)
+        static let iceGlow = makeGlow(ice, alpha: 0.65)
+
+        private static func makeGlow(_ color: CGColor, alpha: CGFloat) -> CGGradient? {
+            guard let comps = color.components, comps.count >= 3 else { return nil }
+            let start = CGColor(srgbRed: comps[0], green: comps[1], blue: comps[2], alpha: alpha)
+            let end = CGColor(srgbRed: comps[0], green: comps[1], blue: comps[2], alpha: 0)
+            return CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: [start, end] as CFArray,
+                locations: [0, 1]
+            )
+        }
     }
 
     private struct LCG {
@@ -29,7 +47,7 @@ enum AntigravityMascotRenderer {
     }
 
     /// Exact Antigravity arch vector path from the 96x96 icon coordinate space.
-    private static func makeArchPath() -> CGPath {
+    private static let archPath: CGPath = {
         let p = CGMutablePath()
         p.move(to: CGPoint(x: 85.973, y: 89.344))
         p.addCurve(
@@ -64,7 +82,7 @@ enum AntigravityMascotRenderer {
         )
         p.closeSubpath()
         return p
-    }
+    }()
 
     static func draw(
         _ c: CGContext,
@@ -266,7 +284,7 @@ enum AntigravityMascotRenderer {
         c.scaleBy(x: scale * scaleX, y: scale * scaleY)
         c.translateBy(x: -47.9, y: -48.0)
 
-        c.addPath(makeArchPath())
+        c.addPath(archPath)
         c.clip()
 
         // Base Google Antigravity blue
@@ -276,53 +294,21 @@ enum AntigravityMascotRenderer {
         let shimmerX = CGFloat(sin(glowPhase * 1.3) * 5.0)
         let shimmerY = CGFloat(cos(glowPhase * 1.1) * 4.0)
 
-        // Left wing emerald green glow
-        drawRadialGlow(
-            c,
-            color: Palette.green,
-            center: CGPoint(x: 16 + shimmerX * 0.5, y: 42 + shimmerY),
-            radius: 42
-        )
-        // Right wing coral-red glow
-        drawRadialGlow(
-            c,
-            color: Palette.red,
-            center: CGPoint(x: 78 - shimmerX * 0.5, y: 24 + shimmerY),
-            radius: 40
-        )
-        // Top peak sunny yellow glow
-        drawRadialGlow(
-            c,
-            color: Palette.yellow,
-            center: CGPoint(x: 44 + shimmerX, y: 12),
-            radius: 30
-        )
-        // Lower legs light-blue highlight
-        drawRadialGlow(
-            c,
-            color: Palette.ice,
-            center: CGPoint(x: 48, y: 80),
-            radius: 36,
-            alpha: 0.65
-        )
+        drawRadialGlow(c, gradient: Palette.greenGlow, center: CGPoint(x: 16 + shimmerX * 0.5, y: 42 + shimmerY), radius: 42)
+        drawRadialGlow(c, gradient: Palette.redGlow, center: CGPoint(x: 78 - shimmerX * 0.5, y: 24 + shimmerY), radius: 40)
+        drawRadialGlow(c, gradient: Palette.yellowGlow, center: CGPoint(x: 44 + shimmerX, y: 12), radius: 30)
+        drawRadialGlow(c, gradient: Palette.iceGlow, center: CGPoint(x: 48, y: 80), radius: 36)
 
         c.restoreGState()
     }
 
     private static func drawRadialGlow(
         _ c: CGContext,
-        color: CGColor,
+        gradient: CGGradient?,
         center: CGPoint,
-        radius: CGFloat,
-        alpha: CGFloat = 0.92
+        radius: CGFloat
     ) {
-        guard let comps = color.components, comps.count >= 3 else { return }
-        let start = CGColor(srgbRed: comps[0], green: comps[1], blue: comps[2], alpha: alpha)
-        let end = CGColor(srgbRed: comps[0], green: comps[1], blue: comps[2], alpha: 0)
-        let space = CGColorSpaceCreateDeviceRGB()
-        guard let gradient = CGGradient(colorsSpace: space, colors: [start, end] as CFArray, locations: [0, 1]) else {
-            return
-        }
+        guard let gradient else { return }
         c.drawRadialGradient(
             gradient,
             startCenter: center,

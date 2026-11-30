@@ -28,6 +28,19 @@ final class AIGlyphView: NSView {
     let compact: Bool
     var onTap: (() -> Void)?
 
+    var isAnimationPaused: Bool = false {
+        didSet {
+            guard oldValue != isAnimationPaused else { return }
+            if isAnimationPaused {
+                timer?.invalidate()
+                timer = nil
+            } else {
+                startTimer()
+                needsDisplay = true
+            }
+        }
+    }
+
     private var animStart = CACurrentMediaTime()
     nonisolated(unsafe) private var timer: Timer?
 
@@ -42,6 +55,11 @@ final class AIGlyphView: NSView {
         tap.allowedTouchTypes = .direct
         addGestureRecognizer(tap)
 
+        startTimer()
+    }
+
+    private func startTimer() {
+        guard timer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.needsDisplay = true

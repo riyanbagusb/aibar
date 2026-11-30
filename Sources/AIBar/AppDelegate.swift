@@ -117,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         syncTimers()
-        if !syncActiveSessionWithFrontmostWindow(force: true) {
+        if !syncActiveSessionWithFrontmostWindow(force: currentIDs != previousIDs) {
             refreshTouchBar()
         }
     }
@@ -228,7 +228,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let refcon else { return }
             let delegate = Unmanaged<AppDelegate>.fromOpaque(refcon).takeUnretainedValue()
             Task { @MainActor in
-                delegate.syncActiveSessionWithFrontmostWindow(force: true)
+                delegate.syncActiveSessionWithFrontmostWindow()
             }
         }
         guard AXObserverCreate(pid, callback, &observer) == .success, let observer else {

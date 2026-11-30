@@ -35,6 +35,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     private var glyphView: AIGlyphView?
     private var trayGlyphView: AIGlyphView?
     private var isTrayRegistered = false
+    private var lastTrayPresence: Bool?
 
     var onTrayTap: (() -> Void)?
 
@@ -70,6 +71,11 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
             isTrayRegistered = true
         }
         guard isTrayRegistered else { return }
+        trayGlyphView?.isAnimationPaused = !visible
+        // Only notify DFR when visibility actually changes; re-asserting `true` while
+        // a modal bar is open makes macOS display the tray icon alongside the open bar.
+        guard lastTrayPresence != visible else { return }
+        lastTrayPresence = visible
         SystemModalTouchBar.setControlStripPresence(trayIdentifier, present: visible)
     }
 

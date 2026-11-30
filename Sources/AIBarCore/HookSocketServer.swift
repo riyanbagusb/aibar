@@ -66,6 +66,11 @@ public final class HookSocketServer: @unchecked Sendable {
         let fd = accept(listenFD, nil, nil)
         guard fd >= 0 else { return }
 
+        var timeout = timeval(tv_sec: 1, tv_usec: 0)
+        withUnsafePointer(to: &timeout) { ptr in
+            _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, ptr, socklen_t(MemoryLayout<timeval>.size))
+        }
+
         queue.async { [weak self] in
             var data = Data()
             var buffer = [UInt8](repeating: 0, count: 4096)

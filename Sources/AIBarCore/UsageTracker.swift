@@ -214,6 +214,7 @@ public final class UsageTracker: @unchecked Sendable {
         }
         if inputTokens != nil || outputTokens != nil {
             directSessions.insert(sessionID)
+            syncPollingTimer()
         }
         var current = usageBySession[sessionID] ?? TokenUsage()
         if let inputTokens { current.inputTokens = inputTokens }
@@ -238,7 +239,7 @@ public final class UsageTracker: @unchecked Sendable {
                 usageBySession[sessionID] = TokenUsage(quotas: existingQuotas)
             }
         }
-        ensurePolling()
+        syncPollingTimer()
         pollSession(sessionID)
     }
 
@@ -247,9 +248,7 @@ public final class UsageTracker: @unchecked Sendable {
         quotaUpdatedAtBySession.removeValue(forKey: sessionID)
         directSessions.remove(sessionID)
         cursors.removeValue(forKey: sessionID)
-        if cursors.isEmpty {
-            stop()
-        }
+        syncPollingTimer()
     }
 
     public func stop() {
@@ -257,7 +256,12 @@ public final class UsageTracker: @unchecked Sendable {
         timer = nil
     }
 
-    private func ensurePolling() {
+    private func syncPollingTimer() {
+        let needsPolling = cursors.keys.contains { !directSessions.contains($0) }
+        if !needsPolling {
+            stop()
+            return
+        }
         guard timer == nil else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             self?.pollAll()

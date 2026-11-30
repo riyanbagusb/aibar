@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var touchBarPaused = false
     private var frontmostAppPID: pid_t?
     private var lastObservedWindowTitle: String?
-    private var previewState: (mood: MascotMood, until: Date)?
+    private var previewState: (provider: AIProvider, mood: MascotMood, until: Date)?
 
     private static let doneHoldDuration: TimeInterval = 12
 
@@ -309,9 +309,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         touchBarController.setTrayPresence(!sessionStore.isEmpty && !touchBarPaused)
 
         if let preview = previewState, Date() < preview.until, !touchBarPaused {
-            let provider = sessionStore.activeSession?.provider ?? .claude
             touchBarController.show(
-                .idle(provider: provider),
+                .idle(provider: preview.provider),
                 sessionID: sessionStore.activeSessionID,
                 mood: preview.mood
             )
@@ -457,15 +456,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(pauseItem)
 
         let previewSubmenu = NSMenu()
-        for mood in MascotMood.allCases {
-            let item = NSMenuItem(
-                title: mood.menuTitle,
-                action: #selector(previewAnimation(_:)),
-                keyEquivalent: ""
-            )
-            item.target = self
-            item.representedObject = mood.rawValue
-            previewSubmenu.addItem(item)
+        for provider in AIProvider.allCases {
+            for mood in MascotMood.allCases {
+                let item = NSMenuItem(
+                    title: "\(provider.displayName): \(mood.menuTitle)",
+                    action: #selector(previewAnimation(_:)),
+                    keyEquivalent: ""
+                )
+                item.target = self
+                item.representedObject = "\(provider.rawValue):\(mood.rawValue)"
+                previewSubmenu.addItem(item)
+            }
+            if provider == .claude {
+                previewSubmenu.addItem(.separator())
+            }
         }
         let previewRoot = NSMenuItem(title: "Preview animation", action: nil, keyEquivalent: "")
         menu.setSubmenu(previewSubmenu, for: previewRoot)
@@ -504,11 +508,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func previewAnimation(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let mood = MascotMood(rawValue: raw) else { return }
+        guard let raw = sender.representedObject as? String else { return }
+        let parts = raw.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2,
+              let provider = AIProvider(rawValue: parts[0]),
+              let mood = MascotMood(rawValue: parts[1]) else { return }
         let duration: TimeInterval = (mood == .done) ? 14 : 10
         touchBarPaused = false
-        previewState = (mood: mood, until: Date().addingTimeInterval(duration))
+        previewState = (provider: provider, mood: mood, until: Date().addingTimeInterval(duration))
         previewExpiryTimer?.invalidate()
         previewExpiryTimer = Timer.scheduledTimer(withTimeInterval: duration + 0.05, repeats: false) { [weak self] _ in
             Task { @MainActor [weak self] in

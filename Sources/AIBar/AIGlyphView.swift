@@ -4,8 +4,8 @@ import QuartzCore
 import AIBarCore
 #endif
 
-/// Animated 30 fps Touch Bar view hosting `MascotRenderer`, used both on the
-/// main bar (`compact: false`) and as the optional Control Strip tray badge (`compact: true`).
+/// Animated 30 fps Touch Bar view that dispatches between the Claude pixel buddy
+/// (`MascotRenderer`) and the Google Antigravity zero-gravity arch (`AntigravityMascotRenderer`).
 @MainActor
 final class AIGlyphView: NSView {
     var provider: AIProvider = .claude {
@@ -74,14 +74,25 @@ final class AIGlyphView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let c = NSGraphicsContext.current?.cgContext else { return }
         let elapsed = max(0, CACurrentMediaTime() - animStart)
-        MascotRenderer.draw(
-            c,
-            bounds: bounds,
-            provider: provider,
-            mood: mood,
-            elapsed: elapsed,
-            compact: compact
-        )
+        switch provider {
+        case .claude:
+            MascotRenderer.draw(
+                c,
+                bounds: bounds,
+                provider: .claude,
+                mood: mood,
+                elapsed: elapsed,
+                compact: compact
+            )
+        case .antigravity:
+            AntigravityMascotRenderer.draw(
+                c,
+                bounds: bounds,
+                mood: mood,
+                elapsed: elapsed,
+                compact: compact
+            )
+        }
     }
 
     deinit {

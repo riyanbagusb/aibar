@@ -12,10 +12,10 @@ enum MascotMood: String, Sendable, Equatable, CaseIterable {
 
     var menuTitle: String {
         switch self {
-        case .idle: return "Idle (Walk)"
-        case .working: return "Working (Hammer & Bricks)"
-        case .waiting: return "Waiting (Shrug ?)"
-        case .done: return "Done (Confetti & Flag)"
+        case .idle: return "Idle"
+        case .working: return "Working"
+        case .waiting: return "Waiting (?)"
+        case .done: return "Done (Celebration)"
         }
     }
 }

@@ -18,8 +18,9 @@ build: $(CORE_SOURCES) $(APP_SOURCES)
 # permission to the bundle, so this beats a bare binary.
 bundle: build
 	rm -rf $(BUNDLE)
-	mkdir -p $(BUNDLE)/Contents/MacOS
+	mkdir -p $(BUNDLE)/Contents/MacOS $(BUNDLE)/Contents/Resources
 	cp packaging/Info.plist $(BUNDLE)/Contents/
+	cp packaging/AppIcon.icns $(BUNDLE)/Contents/Resources/
 	cp $(BINARY) $(BUNDLE)/Contents/MacOS/
 	codesign --force --sign - $(BUNDLE) 2>/dev/null || true
 	@echo "Built $(BUNDLE)"

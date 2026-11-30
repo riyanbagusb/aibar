@@ -387,12 +387,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setUpMenuBarItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.title = "✦"
+        let image = Self.menuBarTemplateIcon()
+        image.isTemplate = true
+        item.button?.image = image
+        item.button?.setAccessibilityTitle("AIBar")
 
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
         statusItem = item
+    }
+
+    private static func menuBarTemplateIcon() -> NSImage {
+        NSImage(size: NSSize(width: 18, height: 14), flipped: false) { _ in
+            NSColor.black.setStroke()
+            let rail = NSBezierPath(roundedRect: NSRect(x: 1, y: 2.25, width: 16, height: 9.5), xRadius: 2.8, yRadius: 2.8)
+            rail.lineWidth = 1.4
+            rail.stroke()
+
+            NSColor.black.setFill()
+            // Left active pill + middle progress bar + right action dot matching AppIcon geometry
+            NSBezierPath(roundedRect: NSRect(x: 2.8, y: 4.2, width: 3.4, height: 5.6), xRadius: 1.0, yRadius: 1.0).fill()
+            NSBezierPath(roundedRect: NSRect(x: 7.4, y: 6.2, width: 4.4, height: 1.6), xRadius: 0.8, yRadius: 0.8).fill()
+            NSBezierPath(roundedRect: NSRect(x: 12.8, y: 4.2, width: 2.4, height: 5.6), xRadius: 0.9, yRadius: 0.9).fill()
+            return true
+        }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

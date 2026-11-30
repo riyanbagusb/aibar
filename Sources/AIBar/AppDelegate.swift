@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var livenessTimer: Timer?
     private var focusSyncTimer: Timer?
+    private var axObserver: AXObserver?
+    private var observedPID: pid_t?
     private var terminalIsFrontmost = false
     private var touchBarPaused = false
     private var frontmostAppPID: pid_t?
@@ -56,12 +58,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         discoverLiveClaudeSessions()
         syncTimers()
+        syncAXObserver()
         refreshTouchBar()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         livenessTimer?.invalidate()
         focusSyncTimer?.invalidate()
+        tearDownAXObserver()
         usageTracker.stop()
         socketServer?.stop()
     }
@@ -119,9 +123,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         if terminalIsFrontmost && sessionStore.sessions.count > 1 {
+            syncAXObserver()
             if focusSyncTimer == nil {
                 focusSyncTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
                     Task { @MainActor [weak self] in
+                        self?.syncAXObserver()
                         self?.syncActiveSessionWithFrontmostWindow()
                     }
                 }
@@ -130,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             focusSyncTimer?.invalidate()
             focusSyncTimer = nil
             lastObservedWindowTitle = nil
+            tearDownAXObserver()
         }
     }
 
@@ -185,8 +192,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             discoverLiveClaudeSessions()
         }
         syncTimers()
+        syncAXObserver()
         syncActiveSessionWithFrontmostWindow(force: true)
         refreshTouchBar()
+    }
+
+    private func syncAXObserver() {
+        guard terminalIsFrontmost,
+              sessionStore.sessions.count > 1,
+              AXIsProcessTrusted(),
+              let pid = frontmostAppPID else {
+            tearDownAXObserver()
+            return
+        }
+        if observedPID == pid && axObserver != nil { return }
+        tearDownAXObserver()
+
+        var observer: AXObserver?
+        let callback: AXObserverCallback = { _, _, _, refcon in
+            guard let refcon else { return }
+            let delegate = Unmanaged<AppDelegate>.fromOpaque(refcon).takeUnretainedValue()
+            Task { @MainActor in
+                delegate.syncActiveSessionWithFrontmostWindow(force: true)
+            }
+        }
+        guard AXObserverCreate(pid, callback, &observer) == .success, let observer else {
+            return
+        }
+
+        let appElement = AXUIElementCreateApplication(pid)
+        let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+        let notifications = [
+            kAXTitleChangedNotification as CFString,
+            kAXFocusedWindowChangedNotification as CFString,
+            kAXSelectedChildrenChangedNotification as CFString,
+        ]
+        for notif in notifications {
+            AXObserverAddNotification(observer, appElement, notif, selfPtr)
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode)
+        axObserver = observer
+        observedPID = pid
+    }
+
+    private func tearDownAXObserver() {
+        if let observer = axObserver {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode)
+        }
+        axObserver = nil
+        observedPID = nil
     }
 
     @discardableResult
@@ -271,6 +325,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
+        if !AXIsProcessTrusted() {
+            let axItem = NSMenuItem(
+                title: "⚠ Accessibility Needed for Tab Switch & Keys",
+                action: #selector(requestAccessibility),
+                keyEquivalent: ""
+            )
+            axItem.target = self
+            menu.addItem(axItem)
+            menu.addItem(.separator())
+        }
+
         if sessionStore.isEmpty {
             menu.addItem(NSMenuItem(
                 title: "AIBar is watching for Claude & Antigravity sessions",
@@ -322,6 +387,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         ))
+    }
+
+    @objc private func requestAccessibility() {
+        KeySender.ensureTrusted()
     }
 
     @objc private func toggleTouchBarPaused() {

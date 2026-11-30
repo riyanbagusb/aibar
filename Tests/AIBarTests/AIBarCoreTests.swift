@@ -157,6 +157,22 @@ struct AIBarCoreTests {
         // Ambiguous title with no distinguishing signal does not thrash active session
         #expect(store.selectBestMatch(forWindowTitle: "Terminal") == false)
         #expect(store.activeSessionID == "agy-1")
+
+        // Second Claude tab in the same folder: tie between same-provider Claude sessions
+        // must still switch away from Antigravity when clicking a Claude tab.
+        store.apply(NormalizedEvent(
+            provider: .claude,
+            kind: .sessionStart,
+            sessionID: "claude-2",
+            cwd: "/Users/test/Developer",
+            pid: 103,
+            tty: "ttys003",
+            processName: "claude"
+        ))
+        #expect(store.selectBestMatch(forWindowTitle: "Developer — agy — 120×30") == true)
+        #expect(store.activeSessionID == "agy-1")
+        #expect(store.selectBestMatch(forWindowTitle: "Developer — ✳ Claude Code — claude — 120×30") == true)
+        #expect(store.sessions[store.activeSessionID ?? ""]?.provider == .claude)
     }
 
     @Test("SessionStore merges provisional PID session and tracks permission state")

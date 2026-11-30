@@ -192,32 +192,56 @@ public final class SessionStore {
         return state
     }
 
-    /// Selects the unique session whose metadata best matches the frontmost terminal window title.
+    /// Selects the session whose metadata best matches the frontmost terminal window title.
     /// Returns true if `activeSessionID` changed.
     @discardableResult
     public func selectBestMatch(forWindowTitle title: String) -> Bool {
         guard sessions.count > 1, !title.isEmpty else { return false }
         let lowered = title.lowercased()
 
-        var bestID: String?
         var bestScore = 0
-        var tied = false
+        var topCandidates: [SessionState] = []
 
         for session in sessions.values {
             let score = matchScore(for: session, rawTitle: title, loweredTitle: lowered)
             if score > bestScore {
                 bestScore = score
-                bestID = session.id
-                tied = false
+                topCandidates = [session]
             } else if score == bestScore && score > 0 {
-                tied = true
+                topCandidates.append(session)
             }
         }
 
-        guard !tied, bestScore > 0, let matched = bestID, matched != activeSessionID else {
+        guard bestScore > 0, !topCandidates.isEmpty else {
             return false
         }
-        activeSessionID = matched
+
+        // If the currently active session is already among the top matches, keep it steady.
+        if let activeID = activeSessionID, topCandidates.contains(where: { $0.id == activeID }) {
+            return false
+        }
+
+        // Only switch on a tie when all tied candidates belong to the same provider
+        // (e.g. two Claude Code tabs open in the same workspace directory).
+        let uniqueProviders = Set(topCandidates.map(\.provider))
+        guard uniqueProviders.count == 1 else {
+            return false
+        }
+
+        let sorted = topCandidates.sorted { lhs, rhs in
+            if (lhs.pendingPermissionMessage != nil) != (rhs.pendingPermissionMessage != nil) {
+                return lhs.pendingPermissionMessage != nil
+            }
+            if lhs.isWorking != rhs.isWorking {
+                return lhs.isWorking
+            }
+            return lhs.id < rhs.id
+        }
+
+        guard let matched = sorted.first, matched.id != activeSessionID else {
+            return false
+        }
+        activeSessionID = matched.id
         return true
     }
 

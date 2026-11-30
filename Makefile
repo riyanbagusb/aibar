@@ -24,8 +24,11 @@ bundle: build
 	codesign --force --sign - $(BUNDLE) 2>/dev/null || true
 	@echo "Built $(BUNDLE)"
 
+TESTING_PLUGIN_DIR = /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing
+SWIFT_TEST_FLAGS = $(if $(wildcard $(TESTING_PLUGIN_DIR)),-Xswiftc -plugin-path -Xswiftc $(TESTING_PLUGIN_DIR),)
+
 test:
-	swift test
+	swift test $(SWIFT_TEST_FLAGS)
 
 install: bundle
 	./install.sh

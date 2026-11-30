@@ -60,6 +60,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
                 mood: mood,
                 compact: true
             )
+            view.widthAnchor.constraint(equalToConstant: 44).isActive = true
             view.onTap = { [weak self] in
                 self?.onTrayTap?()
             }
@@ -72,7 +73,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         SystemModalTouchBar.setControlStripPresence(trayIdentifier, present: visible)
     }
 
-    func show(_ mode: Mode, sessionID: String?, mood: MascotMood) {
+    func show(_ mode: Mode, sessionID: String?, mood: MascotMood, forcePresent: Bool = false) {
         self.activeSessionID = sessionID
         self.mood = mood
         glyphView?.provider = mode.provider
@@ -81,8 +82,18 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         trayGlyphView?.mood = mood
         updateUsageLabel()
 
-        // Avoid tearing down and flickering an identical bar layout.
-        if presentedBar != nil && mode == self.mode { return }
+        // Avoid tearing down an identical bar layout, unless macOS minimized it to the tray
+        // (e.g. via close box or Control Strip) and the user tapped the tray icon to reopen.
+        if let presentedBar, mode == self.mode {
+            if forcePresent {
+                SystemModalTouchBar.present(
+                    presentedBar,
+                    showCloseBox: config.showCloseBox,
+                    trayIdentifier: trayIdentifier
+                )
+            }
+            return
+        }
         self.mode = mode
         dismiss()
 

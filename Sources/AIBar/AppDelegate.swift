@@ -209,7 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         syncTimers()
         syncAXObserver()
         syncActiveSessionWithFrontmostWindow(force: true)
-        refreshTouchBar()
+        refreshTouchBar(forcePresent: terminalIsFrontmost)
     }
 
     private func syncAXObserver() {
@@ -305,14 +305,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Touch Bar State
 
-    private func refreshTouchBar() {
+    private func refreshTouchBar(forcePresent: Bool = false) {
         touchBarController.setTrayPresence(!sessionStore.isEmpty && !touchBarPaused)
 
         if let preview = previewState, Date() < preview.until, !touchBarPaused {
             touchBarController.show(
                 .idle(provider: preview.provider),
                 sessionID: sessionStore.activeSessionID,
-                mood: preview.mood
+                mood: preview.mood,
+                forcePresent: forcePresent
             )
             return
         } else if previewState != nil {
@@ -331,13 +332,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             touchBarController.show(
                 .permission(provider: session.provider, message: message),
                 sessionID: session.id,
-                mood: mood
+                mood: mood,
+                forcePresent: forcePresent
             )
         } else {
             touchBarController.show(
                 .idle(provider: session.provider),
                 sessionID: session.id,
-                mood: mood
+                mood: mood,
+                forcePresent: forcePresent
             )
         }
     }
@@ -366,15 +369,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func activateSessionTerminalOrPreview() {
-        let runningTerminals = NSWorkspace.shared.runningApplications.filter {
-            isTerminal($0) && !$0.isHidden
+        touchBarPaused = false
+        if !terminalIsFrontmost {
+            let runningTerminals = NSWorkspace.shared.runningApplications.filter {
+                isTerminal($0) && !$0.isHidden
+            }
+            if let terminal = runningTerminals.first ?? NSWorkspace.shared.runningApplications.first(where: { isTerminal($0) }) {
+                terminal.activate(options: [.activateAllWindows])
+                terminalIsFrontmost = true
+                frontmostAppPID = terminal.processIdentifier
+            }
         }
-        if let terminal = runningTerminals.first ?? NSWorkspace.shared.runningApplications.first(where: { isTerminal($0) }) {
-            terminal.activate(options: [.activateAllWindows])
-            terminalIsFrontmost = true
-            frontmostAppPID = terminal.processIdentifier
-        }
-        refreshTouchBar()
+        refreshTouchBar(forcePresent: true)
     }
 
     // MARK: - Menu Bar
@@ -523,7 +529,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.refreshTouchBar()
             }
         }
-        refreshTouchBar()
+        refreshTouchBar(forcePresent: true)
         touchBarController.restartMascotAnimation()
     }
 

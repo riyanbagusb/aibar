@@ -326,7 +326,8 @@ struct AIBarCoreTests {
         )
         #expect(tracker.summary(for: "s1") == "▲ 12.4k ▼ 850 · 14.24% · 5h 82.34% · 7d 94.56%")
 
-        // Even with >2 model buckets, both 5h and 7d windows are extracted and displayed
+        // Even with >2 model buckets, both 5h and 7d windows are extracted with human-readable reset diff
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
         tracker.updateDirect(
             sessionID: "s2",
             inputTokens: 5_000,
@@ -336,8 +337,17 @@ struct AIBarCoreTests {
                 QuotaBucket(name: "gemini-pro", remainingPercentage: 75.12, resetInSeconds: 14_400),
                 QuotaBucket(name: "gemini-flash", remainingPercentage: 98.40, resetInSeconds: 14_400),
                 QuotaBucket(name: "gemini-weekly", remainingPercentage: 93.78, resetInSeconds: 560_580),
-            ]
+            ],
+            at: t0
         )
-        #expect(tracker.summary(for: "s2") == "▲ 5.0k ▼ 400 · 6.50% · 5h 75.12% · 7d 93.78%")
+        #expect(tracker.summary(for: "s2", at: t0) == "▲ 5.0k ▼ 400 · 6.50% · 5h 75.12% (4h 0m) · 7d 93.78% (6d 11h)")
+
+        // Countdown ticks down automatically over elapsed time even without new events
+        let tLater = t0.addingTimeInterval(900) // +15m
+        #expect(tracker.summary(for: "s2", at: tLater) == "▲ 5.0k ▼ 400 · 6.50% · 5h 75.12% (3h 45m) · 7d 93.78% (6d 11h)")
+
+        #expect(TokenUsage.formatResetDuration(0) == "0m")
+        #expect(TokenUsage.formatResetDuration(45) == "<1m")
+        #expect(TokenUsage.formatResetDuration(60) == "1m")
     }
 }

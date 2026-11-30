@@ -179,10 +179,20 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         }
     }
 
+    func refreshUsage() {
+        guard presentedBar != nil else { return }
+        updateUsageLabel()
+    }
+
     private func updateUsageLabel() {
         let usage = usageTracker.usage(for: activeSessionID)
-        usageLabel?.stringValue = usage.summary
-        usageLabel?.textColor = usageTextColor(for: usage)
+        let newSummary = usage.summary
+        let newColor = usageTextColor(for: usage)
+        guard usageLabel?.stringValue != newSummary || usageLabel?.textColor != newColor else {
+            return
+        }
+        usageLabel?.stringValue = newSummary
+        usageLabel?.textColor = newColor
         usageLabel?.invalidateIntrinsicContentSize()
     }
 

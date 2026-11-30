@@ -42,24 +42,30 @@ public struct TokenUsage: Sendable, Equatable {
         if fiveHour != nil || sevenDay != nil {
             var parts: [String] = []
             if let q5 = fiveHour {
-                parts.append(String(format: "5h %.2f%%", q5.remainingPercentage))
+                parts.append(formatBucketSummary(label: "5h", bucket: q5))
             }
             if let q7 = sevenDay {
-                parts.append(String(format: "7d %.2f%%", q7.remainingPercentage))
+                parts.append(formatBucketSummary(label: "7d", bucket: q7))
             }
             // If only one window type matched and there are other distinct buckets, show the lowest other too.
             if parts.count == 1,
                let other = quotas
                 .filter({ $0 != fiveHour && $0 != sevenDay })
                 .min(by: { $0.remainingPercentage < $1.remainingPercentage }) {
-                parts.append(String(format: "%@ %.2f%%", compactBucketLabel(other.name, resetInSeconds: other.resetInSeconds), other.remainingPercentage))
+                parts.append(formatBucketSummary(
+                    label: compactBucketLabel(other.name, resetInSeconds: other.resetInSeconds),
+                    bucket: other
+                ))
             }
             return parts.joined(separator: " · ")
         }
 
         if quotas.count <= 2 {
             return quotas.map {
-                String(format: "%@ %.2f%%", compactBucketLabel($0.name, resetInSeconds: $0.resetInSeconds), $0.remainingPercentage)
+                formatBucketSummary(
+                    label: compactBucketLabel($0.name, resetInSeconds: $0.resetInSeconds),
+                    bucket: $0
+                )
             }.joined(separator: " · ")
         }
 
@@ -67,8 +73,17 @@ public struct TokenUsage: Sendable, Equatable {
             .sorted { $0.remainingPercentage < $1.remainingPercentage }
             .prefix(2)
         return topTwo.map {
-            String(format: "%@ %.2f%%", compactBucketLabel($0.name, resetInSeconds: $0.resetInSeconds), $0.remainingPercentage)
+            formatBucketSummary(
+                label: compactBucketLabel($0.name, resetInSeconds: $0.resetInSeconds),
+                bucket: $0
+            )
         }.joined(separator: " · ")
+    }
+
+    private static func formatBucketSummary(label: String, bucket: QuotaBucket) -> String {
+        let base = String(format: "%@ %.2f%%", label, bucket.remainingPercentage)
+        guard let reset = bucket.resetInSeconds else { return base }
+        return "\(base) (\(formatResetDuration(reset)))"
     }
 
     private enum QuotaWindow {
@@ -127,7 +142,8 @@ public struct TokenUsage: Sendable, Equatable {
     }
 
     public static func formatResetDuration(_ seconds: Int) -> String {
-        if seconds <= 60 { return "<1m" }
+        if seconds <= 0 { return "0m" }
+        if seconds < 60 { return "<1m" }
         let days = seconds / 86_400
         let hours = (seconds % 86_400) / 3_600
         let mins = (seconds % 3_600) / 60
@@ -157,22 +173,32 @@ public final class UsageTracker: @unchecked Sendable {
     }
 
     private var usageBySession: [String: TokenUsage] = [:]
+    private var quotaUpdatedAtBySession: [String: Date] = [:]
     private var directSessions: Set<String> = []
     private var cursors: [String: TranscriptCursor] = [:]
     private var timer: Timer?
 
     public init() {}
 
-    public func summary(for sessionID: String?) -> String {
-        guard let sessionID, let usage = usageBySession[sessionID] else {
-            return TokenUsage().summary
-        }
-        return usage.summary
+    public func summary(for sessionID: String?, at now: Date = Date()) -> String {
+        usage(for: sessionID, at: now).summary
     }
 
-    public func usage(for sessionID: String?) -> TokenUsage {
-        guard let sessionID else { return TokenUsage() }
-        return usageBySession[sessionID] ?? TokenUsage()
+    public func usage(for sessionID: String?, at now: Date = Date()) -> TokenUsage {
+        guard let sessionID, var usage = usageBySession[sessionID] else { return TokenUsage() }
+        if let updatedAt = quotaUpdatedAtBySession[sessionID], !usage.quotas.isEmpty {
+            let elapsed = max(0, Int(now.timeIntervalSince(updatedAt)))
+            if elapsed > 0 {
+                usage.quotas = usage.quotas.map { bucket in
+                    QuotaBucket(
+                        name: bucket.name,
+                        remainingPercentage: bucket.remainingPercentage,
+                        resetInSeconds: bucket.resetInSeconds.map { max(0, $0 - elapsed) }
+                    )
+                }
+            }
+        }
+        return usage
     }
 
     public func updateDirect(
@@ -180,7 +206,8 @@ public final class UsageTracker: @unchecked Sendable {
         inputTokens: Int?,
         outputTokens: Int?,
         usedPercentage: Double?,
-        quotas: [QuotaBucket] = []
+        quotas: [QuotaBucket] = [],
+        at now: Date = Date()
     ) {
         guard inputTokens != nil || outputTokens != nil || usedPercentage != nil || !quotas.isEmpty else {
             return
@@ -192,7 +219,10 @@ public final class UsageTracker: @unchecked Sendable {
         if let inputTokens { current.inputTokens = inputTokens }
         if let outputTokens { current.outputTokens = outputTokens }
         if let usedPercentage { current.usedPercentage = usedPercentage }
-        if !quotas.isEmpty { current.quotas = quotas }
+        if !quotas.isEmpty {
+            current.quotas = quotas
+            quotaUpdatedAtBySession[sessionID] = now
+        }
         if usageBySession[sessionID] != current {
             usageBySession[sessionID] = current
             notifyUpdate()
@@ -214,6 +244,7 @@ public final class UsageTracker: @unchecked Sendable {
 
     public func removeSession(_ sessionID: String) {
         usageBySession.removeValue(forKey: sessionID)
+        quotaUpdatedAtBySession.removeValue(forKey: sessionID)
         directSessions.remove(sessionID)
         cursors.removeValue(forKey: sessionID)
         if cursors.isEmpty {

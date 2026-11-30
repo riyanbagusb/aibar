@@ -152,6 +152,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 usageTracker.removeSession(removed)
             }
         }
+        if terminalIsFrontmost && !touchBarPaused {
+            touchBarController.refreshUsage()
+        }
         guard changed else { return }
         syncTimers()
         if !syncActiveSessionWithFrontmostWindow(force: true) {

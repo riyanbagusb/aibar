@@ -75,8 +75,10 @@ struct AIBarCoreTests {
           "provider": "antigravity",
           "source": "statusline",
           "pid": 9001,
+          "tty": "ttys004",
           "payload": {
             "conversation_id": "",
+            "conversation_title": "Refactor auth middleware",
             "product": "antigravity",
             "agent_state": "working",
             "tool_confirmation_pending": true,
@@ -93,14 +95,55 @@ struct AIBarCoreTests {
         let statusEvent = HookEventDecoder.decode(from: statusJSON)
         #expect(statusEvent?.provider == .antigravity)
         #expect(statusEvent?.sessionID == "antigravity-pid-9001")
+        #expect(statusEvent?.tty == "ttys004")
         #expect(statusEvent?.kind == .statusUpdate(StatusUpdate(
             agentState: "working",
             toolConfirmationPending: true,
             modelName: "Gemini 4 Hydrogen (High)",
+            conversationTitle: "Refactor auth middleware",
             inputTokens: 12400,
             outputTokens: 850,
             usedPercentage: 14.2
         )))
+    }
+
+    @Test("SessionStore auto-switches between concurrent Claude and Antigravity sessions by window title")
+    func windowTitleAutoSwitch() {
+        let store = SessionStore()
+
+        store.apply(NormalizedEvent(
+            provider: .claude,
+            kind: .sessionStart,
+            sessionID: "claude-1",
+            cwd: "/Users/test/backend",
+            pid: 101,
+            tty: "ttys001"
+        ))
+        store.apply(NormalizedEvent(
+            provider: .antigravity,
+            kind: .statusUpdate(StatusUpdate(
+                agentState: "idle",
+                conversationTitle: "Build Touch Bar"
+            )),
+            sessionID: "agy-1",
+            cwd: "/Users/test/aibar",
+            pid: 102,
+            tty: "ttys002"
+        ))
+
+        #expect(store.activeSessionID == "agy-1")
+
+        // Switch to Claude tab -> matches folder/provider in title
+        #expect(store.selectBestMatch(forWindowTitle: "backend — claude — 120x35") == true)
+        #expect(store.activeSessionID == "claude-1")
+
+        // Switch back to Antigravity tab -> matches conversation title / provider
+        #expect(store.selectBestMatch(forWindowTitle: "aibar — Build Touch Bar (agy)") == true)
+        #expect(store.activeSessionID == "agy-1")
+
+        // Ambiguous title with no distinguishing signal does not thrash active session
+        #expect(store.selectBestMatch(forWindowTitle: "Terminal") == false)
+        #expect(store.activeSessionID == "agy-1")
     }
 
     @Test("SessionStore merges provisional PID session and tracks permission state")

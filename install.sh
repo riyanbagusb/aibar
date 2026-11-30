@@ -93,7 +93,6 @@ handler = {"type": "command", "command": relay, "timeout": 5}
 hooks["aibar"] = {
     "enabled": True,
     "SessionStart": [handler],
-    "PreToolUse": [{"matcher": "*", "hooks": [handler]}],
     "PostToolUse": [{"matcher": "*", "hooks": [handler]}],
     "PreInvocation": [handler],
     "PostInvocation": [handler],

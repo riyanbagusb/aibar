@@ -6,10 +6,12 @@ public struct SessionState: Sendable, Equatable {
     public var transcriptPath: String?
     public var cwd: String?
     public var pid: Int32?
+    public var tty: String?
     public var isWorking: Bool
     public var lastToolName: String?
     public var pendingPermissionMessage: String?
     public var modelName: String?
+    public var conversationTitle: String?
 
     public init(
         id: String,
@@ -17,20 +19,24 @@ public struct SessionState: Sendable, Equatable {
         transcriptPath: String? = nil,
         cwd: String? = nil,
         pid: Int32? = nil,
+        tty: String? = nil,
         isWorking: Bool = false,
         lastToolName: String? = nil,
         pendingPermissionMessage: String? = nil,
-        modelName: String? = nil
+        modelName: String? = nil,
+        conversationTitle: String? = nil
     ) {
         self.id = id
         self.provider = provider
         self.transcriptPath = transcriptPath
         self.cwd = cwd
         self.pid = pid
+        self.tty = tty
         self.isWorking = isWorking
         self.lastToolName = lastToolName
         self.pendingPermissionMessage = pendingPermissionMessage
         self.modelName = modelName
+        self.conversationTitle = conversationTitle
     }
 }
 
@@ -63,8 +69,10 @@ public final class SessionStore {
                 merged.transcriptPath = merged.transcriptPath ?? provisional.transcriptPath
                 merged.cwd = merged.cwd ?? provisional.cwd
                 merged.pid = merged.pid ?? provisional.pid
+                merged.tty = merged.tty ?? provisional.tty
                 merged.lastToolName = merged.lastToolName ?? provisional.lastToolName
                 merged.modelName = merged.modelName ?? provisional.modelName
+                merged.conversationTitle = merged.conversationTitle ?? provisional.conversationTitle
                 sessions[sessionID] = merged
                 if activeSessionID == provisionalID {
                     activeSessionID = sessionID
@@ -84,6 +92,7 @@ public final class SessionStore {
         if let path = event.transcriptPath { state.transcriptPath = path }
         if let cwd = event.cwd { state.cwd = cwd }
         if let pid = event.pid, pid > 1 { state.pid = pid }
+        if let tty = event.tty, tty != "??" { state.tty = tty }
 
         switch event.kind {
         case .sessionStart:
@@ -117,6 +126,9 @@ public final class SessionStore {
             if let model = status.modelName {
                 state.modelName = model
             }
+            if let title = status.conversationTitle {
+                state.conversationTitle = title
+            }
             if let agentState = status.agentState {
                 state.isWorking = (agentState == "working" || agentState == "tool_use" || agentState == "reviewing")
             }
@@ -140,6 +152,63 @@ public final class SessionStore {
     public func selectSession(id: String) {
         guard sessions[id] != nil else { return }
         activeSessionID = id
+    }
+
+    /// Selects the unique session whose metadata best matches the frontmost terminal window title.
+    /// Returns true if `activeSessionID` changed.
+    @discardableResult
+    public func selectBestMatch(forWindowTitle title: String) -> Bool {
+        guard sessions.count > 1, !title.isEmpty else { return false }
+        let lowered = title.lowercased()
+
+        var bestID: String?
+        var bestScore = 0
+        var tied = false
+
+        for session in sessions.values {
+            let score = matchScore(for: session, loweredTitle: lowered)
+            if score > bestScore {
+                bestScore = score
+                bestID = session.id
+                tied = false
+            } else if score == bestScore && score > 0 {
+                tied = true
+            }
+        }
+
+        guard !tied, bestScore > 0, let matched = bestID, matched != activeSessionID else {
+            return false
+        }
+        activeSessionID = matched
+        return true
+    }
+
+    private func matchScore(for session: SessionState, loweredTitle: String) -> Int {
+        var score = 0
+        if let tty = session.tty, !tty.isEmpty, loweredTitle.contains(tty.lowercased()) {
+            score += 10
+        }
+        if let convTitle = session.conversationTitle, convTitle.count >= 3,
+           loweredTitle.contains(convTitle.lowercased()) {
+            score += 8
+        }
+        switch session.provider {
+        case .claude:
+            if loweredTitle.contains("claude") || loweredTitle.contains("✳") {
+                score += 6
+            }
+        case .antigravity:
+            if loweredTitle.contains("antigravity") || loweredTitle.contains("agy") {
+                score += 6
+            }
+        }
+        if let cwd = session.cwd {
+            let folder = URL(fileURLWithPath: cwd).lastPathComponent.lowercased()
+            if !folder.isEmpty && loweredTitle.contains(folder) {
+                score += 4
+            }
+        }
+        return score
     }
 
     /// Removes sessions whose host CLI process has exited.

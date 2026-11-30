@@ -29,8 +29,9 @@ if [ -S "$SOCKET" ]; then
   PAYLOAD="$(/bin/cat)"
   [ -z "$PAYLOAD" ] && PAYLOAD="{}"
   AGENT_PID="$(resolve_agent_pid)"
-  printf '{"provider":"%s","source":"%s","pid":%s,"payload":%s}\n' \
-    "$PROVIDER" "$SOURCE" "$AGENT_PID" "$PAYLOAD" \
+  AGENT_TTY=$(/bin/ps -o tty= -p "$AGENT_PID" 2>/dev/null | /usr/bin/tr -d ' ' || true)
+  printf '{"provider":"%s","source":"%s","pid":%s,"tty":"%s","payload":%s}\n' \
+    "$PROVIDER" "$SOURCE" "$AGENT_PID" "$AGENT_TTY" "$PAYLOAD" \
     | /usr/bin/nc -U -w 1 "$SOCKET" >/dev/null 2>&1 || true
 else
   /bin/cat >/dev/null

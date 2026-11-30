@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 #if canImport(AIBarCore)
 import AIBarCore
 #endif
@@ -15,7 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var socketServer: HookSocketServer?
     private var statusItem: NSStatusItem?
     private var livenessTimer: Timer?
+    private var focusSyncTimer: Timer?
     private var terminalIsFrontmost = false
+    private var frontmostAppPID: pid_t?
+    private var lastObservedWindowTitle: String?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setUpMenuBarItem()
@@ -47,11 +51,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         if let frontmost = NSWorkspace.shared.frontmostApplication {
             terminalIsFrontmost = isTerminal(frontmost)
+            frontmostAppPID = frontmost.processIdentifier
         }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         livenessTimer?.invalidate()
+        focusSyncTimer?.invalidate()
         usageTracker.stop()
         socketServer?.stop()
     }
@@ -90,21 +96,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
 
-        syncLivenessTimer()
+        syncTimers()
         refreshTouchBar()
     }
 
-    private func syncLivenessTimer() {
+    private func syncTimers() {
         if sessionStore.isEmpty {
             livenessTimer?.invalidate()
             livenessTimer = nil
-            return
-        }
-        guard livenessTimer == nil else { return }
-        livenessTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.checkProcessLiveness()
+        } else if livenessTimer == nil {
+            livenessTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.checkProcessLiveness()
+                }
             }
+        }
+
+        if terminalIsFrontmost && sessionStore.sessions.count > 1 {
+            if focusSyncTimer == nil {
+                focusSyncTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.syncActiveSessionWithFrontmostWindow()
+                    }
+                }
+            }
+        } else {
+            focusSyncTimer?.invalidate()
+            focusSyncTimer = nil
+            lastObservedWindowTitle = nil
         }
     }
 
@@ -117,18 +136,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for removed in before.subtracting(sessionStore.sessions.keys) {
             usageTracker.removeSession(removed)
         }
-        syncLivenessTimer()
+        syncTimers()
         refreshTouchBar()
     }
 
-    // MARK: - Frontmost App Tracking
+    // MARK: - Frontmost App & Tab Tracking
 
     @objc private func frontmostAppChanged(_ note: Notification) {
         guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
             return
         }
         terminalIsFrontmost = isTerminal(app)
+        frontmostAppPID = app.processIdentifier
+        lastObservedWindowTitle = nil
+        syncTimers()
+        syncActiveSessionWithFrontmostWindow(force: true)
         refreshTouchBar()
+    }
+
+    private func syncActiveSessionWithFrontmostWindow(force: Bool = false) {
+        guard terminalIsFrontmost,
+              sessionStore.sessions.count > 1,
+              let pid = frontmostAppPID,
+              let title = focusedWindowTitle(for: pid) else {
+            return
+        }
+        guard force || title != lastObservedWindowTitle else { return }
+        lastObservedWindowTitle = title
+
+        if sessionStore.selectBestMatch(forWindowTitle: title) {
+            refreshTouchBar()
+        }
+    }
+
+    private func focusedWindowTitle(for pid: pid_t) -> String? {
+        guard AXIsProcessTrusted() else { return nil }
+        let appElement = AXUIElementCreateApplication(pid)
+        var focusedWindowRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            appElement,
+            kAXFocusedWindowAttribute as CFString,
+            &focusedWindowRef
+        ) == .success, let windowElement = focusedWindowRef else {
+            return nil
+        }
+        var titleRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            windowElement as! AXUIElement,
+            kAXTitleAttribute as CFString,
+            &titleRef
+        ) == .success else {
+            return nil
+        }
+        return titleRef as? String
     }
 
     private func isTerminal(_ app: NSRunningApplication) -> Bool {
@@ -187,8 +247,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ))
             for session in sessionStore.sessions.values.sorted(by: { $0.id < $1.id }) {
                 let folder = session.cwd.map { URL(fileURLWithPath: $0).lastPathComponent } ?? session.id
-                let modelSuffix = session.modelName.map { " · \($0)" } ?? ""
-                let title = "\(session.provider.shortLabel): \(folder)\(modelSuffix)"
+                let detail = session.conversationTitle ?? session.modelName
+                let suffix = detail.map { " · \($0)" } ?? ""
+                let title = "\(session.provider.shortLabel): \(folder)\(suffix)"
                 let item = NSMenuItem(title: title, action: #selector(selectSession(_:)), keyEquivalent: "")
                 item.target = self
                 item.representedObject = session.id

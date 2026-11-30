@@ -4,6 +4,7 @@ public struct StatusUpdate: Sendable, Equatable {
     public let agentState: String?
     public let toolConfirmationPending: Bool
     public let modelName: String?
+    public let conversationTitle: String?
     public let inputTokens: Int?
     public let outputTokens: Int?
     public let usedPercentage: Double?
@@ -12,6 +13,7 @@ public struct StatusUpdate: Sendable, Equatable {
         agentState: String? = nil,
         toolConfirmationPending: Bool = false,
         modelName: String? = nil,
+        conversationTitle: String? = nil,
         inputTokens: Int? = nil,
         outputTokens: Int? = nil,
         usedPercentage: Double? = nil
@@ -19,6 +21,7 @@ public struct StatusUpdate: Sendable, Equatable {
         self.agentState = agentState
         self.toolConfirmationPending = toolConfirmationPending
         self.modelName = modelName
+        self.conversationTitle = conversationTitle
         self.inputTokens = inputTokens
         self.outputTokens = outputTokens
         self.usedPercentage = usedPercentage
@@ -43,6 +46,7 @@ public struct NormalizedEvent: Sendable, Equatable {
     public let transcriptPath: String?
     public let cwd: String?
     public let pid: Int32?
+    public let tty: String?
 
     public init(
         provider: AIProvider,
@@ -50,7 +54,8 @@ public struct NormalizedEvent: Sendable, Equatable {
         sessionID: String? = nil,
         transcriptPath: String? = nil,
         cwd: String? = nil,
-        pid: Int32? = nil
+        pid: Int32? = nil,
+        tty: String? = nil
     ) {
         self.provider = provider
         self.kind = kind
@@ -58,6 +63,7 @@ public struct NormalizedEvent: Sendable, Equatable {
         self.transcriptPath = transcriptPath
         self.cwd = cwd
         self.pid = pid
+        self.tty = tty
     }
 }
 
@@ -69,12 +75,13 @@ public enum HookEventDecoder {
                 payload: payload,
                 providerHint: envelope.provider,
                 sourceHint: envelope.source,
-                pid: envelope.pid
+                pid: envelope.pid,
+                tty: nonEmpty(envelope.tty)
             )
         }
 
         if let payload = try? JSONDecoder().decode(PayloadDTO.self, from: data) {
-            return normalize(payload: payload, providerHint: nil, sourceHint: nil, pid: nil)
+            return normalize(payload: payload, providerHint: nil, sourceHint: nil, pid: nil, tty: nil)
         }
 
         return nil
@@ -84,7 +91,8 @@ public enum HookEventDecoder {
         payload: PayloadDTO,
         providerHint: AIProvider?,
         sourceHint: String?,
-        pid: Int32?
+        pid: Int32?,
+        tty: String?
     ) -> NormalizedEvent? {
         let isStatusLine = sourceHint == "statusline"
             || payload.agentStateSnake != nil
@@ -109,6 +117,7 @@ public enum HookEventDecoder {
                 agentState: nonEmpty(payload.agentStateSnake),
                 toolConfirmationPending: payload.toolConfirmationPending ?? false,
                 modelName: nonEmpty(payload.model?.displayName) ?? nonEmpty(payload.model?.id),
+                conversationTitle: nonEmpty(payload.conversationTitle),
                 inputTokens: payload.contextWindow?.totalInputTokens,
                 outputTokens: payload.contextWindow?.totalOutputTokens,
                 usedPercentage: payload.contextWindow?.usedPercentage
@@ -119,7 +128,8 @@ public enum HookEventDecoder {
                 sessionID: sessionID,
                 transcriptPath: nonEmpty(payload.transcriptPathSnake),
                 cwd: nonEmpty(payload.cwd),
-                pid: pid
+                pid: pid,
+                tty: tty
             )
         }
 
@@ -151,7 +161,8 @@ public enum HookEventDecoder {
                 sessionID: nonEmpty(payload.sessionIdSnake) ?? pid.map { "claude-pid-\($0)" },
                 transcriptPath: nonEmpty(payload.transcriptPathSnake),
                 cwd: nonEmpty(payload.cwd),
-                pid: pid
+                pid: pid,
+                tty: tty
             )
 
         case .antigravity:
@@ -177,7 +188,8 @@ public enum HookEventDecoder {
                 sessionID: nonEmpty(payload.conversationId) ?? pid.map { "antigravity-pid-\($0)" },
                 transcriptPath: nonEmpty(payload.transcriptPathCamel),
                 cwd: nonEmpty(payload.cwd),
-                pid: pid
+                pid: pid,
+                tty: tty
             )
         }
     }
@@ -192,6 +204,7 @@ private struct EnvelopeDTO: Decodable {
     let provider: AIProvider?
     let source: String?
     let pid: Int32?
+    let tty: String?
     let payload: PayloadDTO?
 }
 
@@ -215,6 +228,7 @@ private struct PayloadDTO: Decodable {
     let product: String?
     let agentStateSnake: String?
     let toolConfirmationPending: Bool?
+    let conversationTitle: String?
     let model: ModelDTO?
     let contextWindow: ContextWindowDTO?
 
@@ -231,6 +245,7 @@ private struct PayloadDTO: Decodable {
         case product
         case agentStateSnake = "agent_state"
         case toolConfirmationPending = "tool_confirmation_pending"
+        case conversationTitle = "conversation_title"
         case model
         case contextWindow = "context_window"
     }

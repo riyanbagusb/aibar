@@ -36,7 +36,7 @@ When the session ends (or you switch away from your terminal), the Touch Bar ret
 
 ## Features
 
-- **Dual-provider support** — automatically switches between **Claude Code** (coral starburst `✳`) and **Antigravity CLI** (electric blue sparkle `✦`).
+- **Dual-provider support** — automatically switches between **Claude Code** (coral starburst `✳`) and **Antigravity CLI** (electric blue sparkle `✦`), including automatic tab/window matching when both CLIs run side by side.
 - **One-tap permission prompts**:
   - Claude Code: `Allow Once` (`1`), `Always Allow` (`2`), `Reject` (`Esc`).
   - Antigravity CLI: `Approve` (`y`), `Reject` (`n`).

@@ -54,6 +54,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             terminalIsFrontmost = isTerminal(frontmost)
             frontmostAppPID = frontmost.processIdentifier
         }
+        discoverLiveClaudeSessions()
+        syncTimers()
+        refreshTouchBar()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -104,7 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func syncTimers() {
-        if sessionStore.isEmpty {
+        if sessionStore.isEmpty && !terminalIsFrontmost {
             livenessTimer?.invalidate()
             livenessTimer = nil
         } else if livenessTimer == nil {
@@ -131,18 +134,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func checkProcessLiveness() {
+        var changed = discoverLiveClaudeSessions()
         let before = Set(sessionStore.sessions.keys)
-        let changed = sessionStore.pruneDeadProcesses { pid in
+        if sessionStore.pruneDeadProcesses(isAlive: { pid in
             Darwin.kill(pid, 0) == 0 || errno == EPERM
+        }) {
+            changed = true
+            for removed in before.subtracting(sessionStore.sessions.keys) {
+                usageTracker.removeSession(removed)
+            }
         }
         guard changed else { return }
-        for removed in before.subtracting(sessionStore.sessions.keys) {
-            usageTracker.removeSession(removed)
-        }
         syncTimers()
         if !syncActiveSessionWithFrontmostWindow(force: true) {
             refreshTouchBar()
         }
+    }
+
+    @discardableResult
+    private func discoverLiveClaudeSessions() -> Bool {
+        let discovered = ClaudeSessionDiscovery.discover { pid in
+            Darwin.kill(pid, 0) == 0 || errno == EPERM
+        }
+        var added = false
+        for item in discovered where sessionStore.sessions[item.sessionID] == nil {
+            if let state = sessionStore.registerDiscoveredClaudeSession(item) {
+                added = true
+                if let transcript = state.transcriptPath {
+                    usageTracker.watch(
+                        sessionID: state.id,
+                        transcriptPath: transcript,
+                        provider: .claude
+                    )
+                }
+            }
+        }
+        return added
     }
 
     // MARK: - Frontmost App & Tab Tracking
@@ -154,6 +181,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         terminalIsFrontmost = isTerminal(app)
         frontmostAppPID = app.processIdentifier
         lastObservedWindowTitle = nil
+        if terminalIsFrontmost {
+            discoverLiveClaudeSessions()
+        }
         syncTimers()
         syncActiveSessionWithFrontmostWindow(force: true)
         refreshTouchBar()

@@ -205,6 +205,47 @@ struct AIBarCoreTests {
         #expect(store.isEmpty == true)
     }
 
+    @Test("ClaudeSessionDiscovery reads live ~/.claude/sessions JSON files and resolves transcripts")
+    func claudeSessionDiscovery() throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aibar-discovery-\(UUID().uuidString)", isDirectory: true)
+        let sessionsDir = tmp.appendingPathComponent("sessions", isDirectory: true)
+        let projectsDir = tmp.appendingPathComponent("projects/-Users-test-proj", isDirectory: true)
+        try FileManager.default.createDirectory(at: sessionsDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: projectsDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let liveJSON = Data(#"""
+        {"pid":50305,"sessionId":"sess-live","cwd":"/Users/test/proj","status":"idle"}
+        """#.utf8)
+        let deadJSON = Data(#"""
+        {"pid":99999,"sessionId":"sess-dead","cwd":"/Users/test/proj","status":"idle"}
+        """#.utf8)
+        try liveJSON.write(to: sessionsDir.appendingPathComponent("50305.json"))
+        try deadJSON.write(to: sessionsDir.appendingPathComponent("99999.json"))
+        try Data().write(to: projectsDir.appendingPathComponent("sess-live.jsonl"))
+
+        let found = ClaudeSessionDiscovery.discover(
+            sessionsDirectory: sessionsDir,
+            projectsDirectory: tmp.appendingPathComponent("projects", isDirectory: true),
+            isAlive: { $0 == 50305 }
+        )
+
+        #expect(found.count == 1)
+        #expect(found[0].sessionID == "sess-live")
+        #expect(found[0].pid == 50305)
+        #expect(found[0].transcriptPath?.hasSuffix("sess-live.jsonl") == true)
+
+        let store = SessionStore()
+        store.apply(NormalizedEvent(provider: .antigravity, kind: .sessionStart, sessionID: "agy-1", cwd: "/Users/test/proj", pid: 100))
+        store.registerDiscoveredClaudeSession(found[0])
+        // Discovery does not steal active focus from existing session
+        #expect(store.activeSessionID == "agy-1")
+        // Switching to the Claude tab matches the discovered session cleanly
+        #expect(store.selectBestMatch(forWindowTitle: "~/proj — ✳ Claude Code — claude") == true)
+        #expect(store.activeSessionID == "sess-live")
+    }
+
     @Test("UsageTracker parses Claude and Antigravity transcript chunks")
     func transcriptParsing() {
         let claudeLines = Data("""

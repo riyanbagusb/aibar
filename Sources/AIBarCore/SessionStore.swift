@@ -170,6 +170,28 @@ public final class SessionStore {
         activeSessionID = id
     }
 
+    /// Registers a live discovered Claude session without stealing focus from an active tab.
+    @discardableResult
+    public func registerDiscoveredClaudeSession(_ discovered: DiscoveredClaudeSession) -> SessionState? {
+        if let existing = sessions[discovered.sessionID] {
+            return existing
+        }
+        let state = SessionState(
+            id: discovered.sessionID,
+            provider: .claude,
+            transcriptPath: discovered.transcriptPath,
+            cwd: discovered.cwd,
+            pid: discovered.pid,
+            processName: "claude",
+            isWorking: discovered.status == "working" || discovered.status == "running"
+        )
+        sessions[discovered.sessionID] = state
+        if activeSessionID == nil {
+            activeSessionID = discovered.sessionID
+        }
+        return state
+    }
+
     /// Selects the unique session whose metadata best matches the frontmost terminal window title.
     /// Returns true if `activeSessionID` changed.
     @discardableResult

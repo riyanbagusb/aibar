@@ -1,0 +1,43 @@
+#!/bin/bash
+# Shared relay helper for AIBar hooks and statusLine commands.
+# Usage: aibar-relay.sh <provider> <source> [--json-stdout]
+set -u
+
+PROVIDER="${1:-claude}"
+SOURCE="${2:-hook}"
+JSON_STDOUT="${3:-}"
+SOCKET="$HOME/.aibar/aibar.sock"
+
+resolve_agent_pid() {
+  local p="$PPID"
+  local comm
+  comm=$(/bin/ps -o comm= -p "$p" 2>/dev/null || true)
+  case "$comm" in
+    sh|/bin/sh|bash|/bin/bash|zsh|/bin/zsh)
+      local gp
+      gp=$(/bin/ps -o ppid= -p "$p" 2>/dev/null | /usr/bin/tr -d ' ')
+      if [ -n "$gp" ] && [ "$gp" -gt 1 ] 2>/dev/null; then
+        echo "$gp"
+        return
+      fi
+      ;;
+  esac
+  echo "$p"
+}
+
+if [ -S "$SOCKET" ]; then
+  PAYLOAD="$(/bin/cat)"
+  [ -z "$PAYLOAD" ] && PAYLOAD="{}"
+  AGENT_PID="$(resolve_agent_pid)"
+  printf '{"provider":"%s","source":"%s","pid":%s,"payload":%s}\n' \
+    "$PROVIDER" "$SOURCE" "$AGENT_PID" "$PAYLOAD" \
+    | /usr/bin/nc -U -w 1 "$SOCKET" >/dev/null 2>&1 || true
+else
+  /bin/cat >/dev/null
+fi
+
+if [ "$JSON_STDOUT" = "--json-stdout" ]; then
+  printf '{}\n'
+fi
+
+exit 0

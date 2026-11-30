@@ -1,0 +1,228 @@
+import AppKit
+#if canImport(AIBarCore)
+import AIBarCore
+#endif
+
+/// Coordinates hook/statusLine events over the Unix socket, active session state,
+/// terminal focus tracking, and the system-modal Touch Bar.
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let config = Config.load()
+    private let sessionStore = SessionStore()
+    private let usageTracker = UsageTracker()
+    private lazy var touchBarController = TouchBarController(config: config, usageTracker: usageTracker)
+
+    private var socketServer: HookSocketServer?
+    private var statusItem: NSStatusItem?
+    private var livenessTimer: Timer?
+    private var terminalIsFrontmost = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        setUpMenuBarItem()
+        KeySender.ensureTrusted()
+
+        try? FileManager.default.createDirectory(
+            at: Config.directory,
+            withIntermediateDirectories: true
+        )
+
+        let server = HookSocketServer(path: Config.socketPath) { [weak self] data in
+            Task { @MainActor [weak self] in
+                self?.handleHookPayload(data)
+            }
+        }
+        do {
+            try server.start()
+            socketServer = server
+        } catch {
+            NSLog("AIBar: could not open hook socket — \(error.localizedDescription)")
+        }
+
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(
+            self,
+            selector: #selector(frontmostAppChanged(_:)),
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
+        if let frontmost = NSWorkspace.shared.frontmostApplication {
+            terminalIsFrontmost = isTerminal(frontmost)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        livenessTimer?.invalidate()
+        usageTracker.stop()
+        socketServer?.stop()
+    }
+
+    // MARK: - Hook & StatusLine Events
+
+    private func handleHookPayload(_ data: Data) {
+        guard let event = HookEventDecoder.decode(from: data) else {
+            return
+        }
+
+        let previousIDs = Set(sessionStore.sessions.keys)
+        let updated = sessionStore.apply(event)
+
+        // Clean up usage cursors for removed or merged sessions.
+        let currentIDs = Set(sessionStore.sessions.keys)
+        for removedID in previousIDs.subtracting(currentIDs) {
+            usageTracker.removeSession(removedID)
+        }
+
+        if let session = updated {
+            if case let .statusUpdate(status) = event.kind {
+                usageTracker.updateDirect(
+                    sessionID: session.id,
+                    inputTokens: status.inputTokens,
+                    outputTokens: status.outputTokens,
+                    usedPercentage: status.usedPercentage
+                )
+            }
+            if let transcript = session.transcriptPath {
+                usageTracker.watch(
+                    sessionID: session.id,
+                    transcriptPath: transcript,
+                    provider: session.provider
+                )
+            }
+        }
+
+        syncLivenessTimer()
+        refreshTouchBar()
+    }
+
+    private func syncLivenessTimer() {
+        if sessionStore.isEmpty {
+            livenessTimer?.invalidate()
+            livenessTimer = nil
+            return
+        }
+        guard livenessTimer == nil else { return }
+        livenessTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.checkProcessLiveness()
+            }
+        }
+    }
+
+    private func checkProcessLiveness() {
+        let before = Set(sessionStore.sessions.keys)
+        let changed = sessionStore.pruneDeadProcesses { pid in
+            Darwin.kill(pid, 0) == 0 || errno == EPERM
+        }
+        guard changed else { return }
+        for removed in before.subtracting(sessionStore.sessions.keys) {
+            usageTracker.removeSession(removed)
+        }
+        syncLivenessTimer()
+        refreshTouchBar()
+    }
+
+    // MARK: - Frontmost App Tracking
+
+    @objc private func frontmostAppChanged(_ note: Notification) {
+        guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
+            return
+        }
+        terminalIsFrontmost = isTerminal(app)
+        refreshTouchBar()
+    }
+
+    private func isTerminal(_ app: NSRunningApplication) -> Bool {
+        guard let bundleID = app.bundleIdentifier else { return false }
+        return config.terminalBundleIDs.contains(bundleID)
+    }
+
+    // MARK: - Touch Bar State
+
+    private func refreshTouchBar() {
+        guard terminalIsFrontmost, let session = sessionStore.activeSession else {
+            touchBarController.dismiss()
+            return
+        }
+        if let message = session.pendingPermissionMessage {
+            touchBarController.show(
+                .permission(provider: session.provider, message: message),
+                sessionID: session.id,
+                isWorking: session.isWorking
+            )
+        } else {
+            touchBarController.show(
+                .idle(provider: session.provider),
+                sessionID: session.id,
+                isWorking: session.isWorking
+            )
+        }
+    }
+
+    // MARK: - Menu Bar
+
+    private func setUpMenuBarItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.title = "✦"
+
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        statusItem = item
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+
+        if sessionStore.isEmpty {
+            menu.addItem(NSMenuItem(
+                title: "AIBar is watching for Claude & Antigravity sessions",
+                action: nil,
+                keyEquivalent: ""
+            ))
+        } else {
+            menu.addItem(NSMenuItem(
+                title: "Active sessions (\(sessionStore.sessions.count))",
+                action: nil,
+                keyEquivalent: ""
+            ))
+            for session in sessionStore.sessions.values.sorted(by: { $0.id < $1.id }) {
+                let folder = session.cwd.map { URL(fileURLWithPath: $0).lastPathComponent } ?? session.id
+                let modelSuffix = session.modelName.map { " · \($0)" } ?? ""
+                let title = "\(session.provider.shortLabel): \(folder)\(modelSuffix)"
+                let item = NSMenuItem(title: title, action: #selector(selectSession(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = session.id
+                item.state = (session.id == sessionStore.activeSessionID) ? .on : .off
+                menu.addItem(item)
+            }
+        }
+
+        menu.addItem(.separator())
+
+        let configItem = NSMenuItem(
+            title: "Open Config Folder (~/.aibar)",
+            action: #selector(openConfigFolder),
+            keyEquivalent: ""
+        )
+        configItem.target = self
+        menu.addItem(configItem)
+
+        menu.addItem(.separator())
+
+        menu.addItem(NSMenuItem(
+            title: "Quit AIBar",
+            action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q"
+        ))
+    }
+
+    @objc private func selectSession(_ sender: NSMenuItem) {
+        guard let sessionID = sender.representedObject as? String else { return }
+        sessionStore.selectSession(id: sessionID)
+        refreshTouchBar()
+    }
+
+    @objc private func openConfigFolder() {
+        NSWorkspace.shared.open(Config.directory)
+    }
+}

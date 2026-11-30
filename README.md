@@ -1,133 +1,120 @@
-# ClaudeBar ✳
+# AIBar ✦
 
-**Claude Code on your MacBook's Touch Bar.**
+**Claude Code & Antigravity CLI on your MacBook's Touch Bar.**
 
-When a Claude Code session is running in your terminal, the Touch Bar
-switches into *Claude mode*:
+Forked from [ClaudeBar](https://github.com/TouchMyBar/claudebar) and expanded into a multi-provider Touch Bar companion for **Claude Code (`claude`)** and **Antigravity CLI (`agy`)**.
 
+When an AI CLI session is active in a frontmost terminal or supported IDE, the Touch Bar switches into *AIBar mode*:
+
+```text
+Claude:
+┌─────┬────┬──────────────────┬────────────────────────────────────────────┐
+│ esc │ ✳  │ ▲ 41.2k ▼ 2.3k   │   /code-review  /simplify   ⚡ skip perms  │
+└─────┴────┴──────────────────┴────────────────────────────────────────────┘
+
+Antigravity:
+┌─────┬────┬──────────────────────┬────────────────────────────────────────┐
+│ esc │ ✦  │ ▲ 88.2k ▼ 61.1k · 14%│   /plan  /compact  /diff  ⚡ skip perms  │
+└─────┴────┴──────────────────────┴────────────────────────────────────────┘
 ```
-┌─────┬────┬───────────────┬────────────────────────────────────────────┐
-│ esc │ ✳  │ ▲ 41k ▼ 2.3k  │   /code-review  /simplify   ⚡ skip perms  │
-└─────┴────┴───────────────┴────────────────────────────────────────────┘
-```
 
-And when Claude asks for permission, the bar becomes the answer:
+And when an agent asks for confirmation, the bar switches to contextual approval buttons:
 
-```
+```text
+Claude:
 ┌─────┬────┬──────────────────────────────┬────────────────────────────────┐
-│ esc │ ✳  │ Claude needs your permission │ Allow Once │ Always Allow │ ✕  │
+│ esc │ ✳  │ Claude needs your permission │ Allow Once │ Always Allow │ ✕ │
 └─────┴────┴──────────────────────────────┴────────────────────────────────┘
+
+Antigravity:
+┌─────┬────┬──────────────────────────────┬───────────────────────┐
+│ esc │ ✦  │ Antigravity: allow run_command? │ Approve │ Reject   │
+└─────┴────┴──────────────────────────────┴───────────────────────┘
 ```
 
-When the session ends (or you switch away from your terminal), the bar
-goes back to normal.
+When the session ends (or you switch away from your terminal), the Touch Bar returns to normal.
 
 ## Features
 
-- **Permission prompts on the bar** — Allow Once / Always Allow / Reject,
-  one tap each. Reject maps to Escape, just like in the terminal.
-- **Skill shortcuts** — your most-used slash commands as buttons.
-  Configure them in `~/.claudebar/config.json`.
-- **Live usage** — a running token counter for the active session,
-  straight from the session transcript.
-- **`⚡ skip perms`** — types `claude --dangerously-skip-permissions` for
-  you (without pressing Return — that part is on you, deliberately).
-- **esc never leaves** — it's the only Esc this keyboard has, so it's
-  always the leftmost button.
-- **Works with the Claude desktop app too** — `com.anthropic.claudefordesktop`
-  is in the default app list alongside the usual terminals.
-- **A tiny Claude** — the ✳ starburst breathes on the bar while Claude
-  works. That's the easter egg. Hi.
+- **Dual-provider support** — automatically switches between **Claude Code** (coral starburst `✳`) and **Antigravity CLI** (electric blue sparkle `✦`).
+- **One-tap permission prompts**:
+  - Claude Code: `Allow Once` (`1`), `Always Allow` (`2`), `Reject` (`Esc`).
+  - Antigravity CLI: `Approve` (`y`), `Reject` (`n`).
+- **Per-provider skill shortcuts** — configure separate slash-command buttons for `claude` and `antigravity` in `~/.aibar/config.json`.
+- **Live token & context usage** — reads Claude Code transcripts and Antigravity `statusLine` / `transcript.jsonl` metrics in real time.
+- **`⚡ skip perms`** — types `claude --dangerously-skip-permissions` or `agy --dangerously-skip-permissions` (without pressing Return).
+- **`esc` never leaves** — always pinned at the leftmost edge while the system-modal bar is active.
+- **Process-liveness cleanup** — automatically cleans up exited Antigravity CLI sessions even without a `SessionEnd` hook.
 
 ## Requirements
 
-- A MacBook Pro with a Touch Bar (2016–2020 models), macOS 12+
-- [Claude Code](https://docs.anthropic.com/en/docs/claude-code)
-- Xcode Command Line Tools (`xcode-select --install`) to build
+- A MacBook Pro with a Touch Bar, macOS 13+
+- [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and/or [Antigravity CLI](https://antigravity.google) (`agy`)
+- Swift 6 / Xcode Command Line Tools (`xcode-select --install`)
 
-## Install
+## Build, Test & Install
 
 ```sh
-git clone https://github.com/TouchMyBar/claudebar
-cd claudebar
+git clone https://github.com/riyanbagusb/aibar
+cd aibar
+make test
 make install
 ```
 
 The installer:
+1. Builds `AIBar.app` and copies it to `~/Applications/AIBar.app`
+2. Installs relay scripts into `~/.aibar/hooks/`
+3. Merges Claude Code hooks into `~/.claude/settings.json`
+4. Merges Antigravity CLI hooks into `~/.gemini/config/hooks.json`
+5. Configures Antigravity CLI `statusLine` (`stack_with_default: true`) in `~/.gemini/antigravity-cli/settings.json` (only if you do not already have a custom `statusLine`)
+6. Creates `~/.aibar/config.json` if missing
 
-1. builds `ClaudeBar.app` and copies it to `~/Applications`
-2. registers small [Claude Code hooks](https://docs.anthropic.com/en/docs/claude-code/hooks)
-   in `~/.claude/settings.json` (merged carefully — your existing hooks
-   are untouched)
-3. writes a starter config to `~/.claudebar/config.json`
+On first launch, approve **Accessibility** access in **System Settings → Privacy & Security → Accessibility** so AIBar can send keystrokes to your terminal.
 
-On first launch, macOS asks for **Accessibility** access. ClaudeBar needs
-it to press keys in your terminal when you tap a button — that's all it's
-used for. Approve it in System Settings → Privacy & Security →
-Accessibility.
+## How It Works
 
-## How it works
-
+```text
+claude ──hooks──────────────────────▶ aibar-claude-relay.sh ──┐
+agy    ──hooks (stdout: {})─────────▶ aibar-agy-relay.sh    ──┼──▶ ~/.aibar/aibar.sock ──▶ AIBar.app
+agy    ──statusLine (stack_default)─▶ aibar-agy-statusline.sh─┘                                │
+                                                                          NSTouchBar ◀─────────┤
+                                                                          CGEvent    ─────────▶ terminal
 ```
-claude (terminal) ──hooks──▶ claudebar-relay.sh ──unix socket──▶ ClaudeBar.app
-                                                                     │
-                                              NSTouchBar ◀───────────┤
-                                              keystrokes ───────────▶ terminal
-```
-
-- Claude Code's official **hooks** fire on session start/end, permission
-  notifications, and turn completion. A 10-line shell script relays the
-  hook JSON to ClaudeBar over a unix socket. If ClaudeBar isn't running,
-  the relay is a no-op — your sessions are never affected.
-- The bar only takes over while a **terminal app is frontmost** *and* a
-  session is alive. The list of terminal apps is configurable.
-- Buttons work by sending **keystrokes** to the frontmost app
-  (`1` = allow once, `2` = always allow, Escape = reject), because Claude
-  Code's prompts are keyboard-driven.
-
-### The fine print on APIs
-
-The Touch Bar UI is built entirely with official AppKit `NSTouchBar` API.
-There is one exception, clearly contained in
-[`SystemModalTouchBar.swift`](Sources/ClaudeBar/SystemModalTouchBar.swift):
-Apple never shipped a public way for a background app to present on the
-Touch Bar, so we use the same two stable-since-10.14 AppKit class methods
-every Touch Bar customizer (Pock, MTMR, …) uses. They're looked up at
-runtime and ClaudeBar simply does nothing if they ever disappear.
 
 ## Configuration
 
-`~/.claudebar/config.json` — every key is optional:
+`~/.aibar/config.json` — all keys are optional:
 
 ```json
 {
-  "skills": ["/code-review", "/simplify", "/init"],
   "showUsage": true,
-  "offerSkipPermissions": true,
-  "terminalBundleIDs": ["com.apple.Terminal", "com.googlecode.iterm2"]
+  "claude": {
+    "skills": ["/code-review", "/simplify", "/init"],
+    "offerSkipPermissions": true
+  },
+  "antigravity": {
+    "skills": ["/plan", "/compact", "/diff", "/usage"],
+    "offerSkipPermissions": true
+  },
+  "terminalBundleIDs": [
+    "com.apple.Terminal",
+    "com.googlecode.iterm2",
+    "dev.warp.Warp-Stable",
+    "com.mitchellh.ghostty",
+    "com.microsoft.VSCode"
+  ]
 }
 ```
 
-Restart ClaudeBar after editing (menu bar ✳ → Quit, then reopen).
-
-## Known quirks
-
-- macOS draws a small ✕ at the left edge of any system-modal Touch Bar.
-  Tapping it hides ClaudeBar until the next event brings it back.
-- The Allow/Always Allow buttons press `1`/`2` in your terminal. If a
-  particular prompt orders its options differently, glance at the screen
-  before tapping — or just use the keyboard for that one.
-- Usage counts tokens from the session transcript, including cache reads,
-  so it climbs faster than "billed tokens" would.
+Restart AIBar after editing the config (`✦` menu bar icon → **Quit AIBar**, then reopen).
 
 ## Uninstall
 
 ```sh
-rm -rf ~/Applications/ClaudeBar.app ~/.claudebar
+rm -rf ~/Applications/AIBar.app ~/.aibar
 ```
 
-Then remove the `claudebar-relay.sh` entries from the `hooks` section of
-`~/.claude/settings.json`.
+Then remove the `aibar` entries from `~/.claude/settings.json`, `~/.gemini/config/hooks.json`, and `statusLine` in `~/.gemini/antigravity-cli/settings.json`.
 
 ## License
 

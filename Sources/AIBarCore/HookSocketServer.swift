@@ -1,22 +1,20 @@
 import Foundation
 
-/// A tiny unix-socket server. Claude Code hooks connect, write one JSON
-/// payload, and hang up; we hand the complete payload to the handler.
-/// Plain BSD sockets + DispatchSource — no dependencies.
-final class HookSocketServer {
+/// A lightweight Unix-domain socket server. Hooks and status-line relays
+/// connect, write one JSON payload, and close the connection.
+public final class HookSocketServer: @unchecked Sendable {
     private let path: String
-    private let handler: (Data) -> Void
+    private let handler: @Sendable (Data) -> Void
     private var listenFD: Int32 = -1
     private var acceptSource: DispatchSourceRead?
-    private let queue = DispatchQueue(label: "claudebar.socket")
+    private let queue = DispatchQueue(label: "dev.aibar.socket")
 
-    init(path: String, handler: @escaping (Data) -> Void) {
+    public init(path: String, handler: @escaping @Sendable (Data) -> Void) {
         self.path = path
         self.handler = handler
     }
 
-    func start() throws {
-        // A stale socket file from a previous run would make bind() fail.
+    public func start() throws {
         unlink(path)
 
         listenFD = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -26,6 +24,8 @@ final class HookSocketServer {
         addr.sun_family = sa_family_t(AF_UNIX)
         let bytes = Array(path.utf8)
         guard bytes.count < MemoryLayout.size(ofValue: addr.sun_path) else {
+            close(listenFD)
+            listenFD = -1
             throw posixError("socket path too long")
         }
         withUnsafeMutableBytes(of: &addr.sun_path) { raw in
@@ -40,6 +40,7 @@ final class HookSocketServer {
         }
         guard bindResult == 0, listen(listenFD, 16) == 0 else {
             close(listenFD)
+            listenFD = -1
             throw posixError("bind/listen")
         }
 
@@ -49,12 +50,22 @@ final class HookSocketServer {
         acceptSource = source
     }
 
+    public func stop() {
+        queue.sync {
+            acceptSource?.cancel()
+            acceptSource = nil
+            if listenFD >= 0 {
+                close(listenFD)
+                listenFD = -1
+            }
+            unlink(path)
+        }
+    }
+
     private func acceptConnection() {
         let fd = accept(listenFD, nil, nil)
         guard fd >= 0 else { return }
 
-        // Hooks send a small JSON blob and close, so a simple blocking
-        // read-until-EOF on our own queue is plenty.
         queue.async { [weak self] in
             var data = Data()
             var buffer = [UInt8](repeating: 0, count: 4096)
@@ -71,8 +82,11 @@ final class HookSocketServer {
     }
 
     private func posixError(_ what: String) -> NSError {
-        NSError(domain: NSPOSIXErrorDomain, code: Int(errno),
-                userInfo: [NSLocalizedDescriptionKey: "\(what) failed: \(String(cString: strerror(errno)))"])
+        NSError(
+            domain: NSPOSIXErrorDomain,
+            code: Int(errno),
+            userInfo: [NSLocalizedDescriptionKey: "\(what) failed: \(String(cString: strerror(errno)))"]
+        )
     }
 
     deinit {

@@ -2,17 +2,15 @@ import AppKit
 import ApplicationServices
 
 /// Sends keystrokes to whatever app is frontmost (your terminal).
-/// This is how Touch Bar buttons answer Claude's prompts — macOS requires
-/// the one-time Accessibility permission for it.
+/// Requires macOS Accessibility permission (prompted once on first launch).
 enum KeySender {
     static let escape: CGKeyCode = 53
     static let returnKey: CGKeyCode = 36
 
-    /// Ask macOS for Accessibility access, showing the system prompt the
-    /// first time. Returns whether we currently have it.
     @discardableResult
     static func ensureTrusted() -> Bool {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        let promptKey = "AXTrustedCheckOptionPrompt" as CFString
+        let options = [promptKey: kCFBooleanTrue] as CFDictionary
         return AXIsProcessTrustedWithOptions(options)
     }
 
@@ -22,11 +20,9 @@ enum KeySender {
         CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)?.post(tap: .cghidEventTap)
     }
 
-    /// Type arbitrary text using unicode key events, optionally pressing
-    /// Return afterwards. Works regardless of keyboard layout.
+    /// Types arbitrary text via Unicode key events, optionally pressing Return afterwards.
     static func type(_ text: String, pressReturn: Bool = false) {
         let source = CGEventSource(stateID: .hidSystemState)
-        // CGEvent caps the unicode payload, so send in small chunks.
         for chunk in text.chunked(into: 16) {
             let chars = Array(chunk.utf16)
             let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true)

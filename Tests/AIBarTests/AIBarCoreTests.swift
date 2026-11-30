@@ -1,0 +1,171 @@
+import Foundation
+import Testing
+@testable import AIBarCore
+
+@Suite("AIBarCore Tests")
+struct AIBarCoreTests {
+    @Test("Config merges partial overrides and legacy Claude keys")
+    func configDecoding() throws {
+        let legacyJSON = Data(#"""
+        {
+          "skills": ["/custom"],
+          "offerSkipPermissions": false,
+          "antigravity": {
+            "skills": ["/plan", "/goal"]
+          }
+        }
+        """#.utf8)
+
+        let cfg = try JSONDecoder().decode(Config.self, from: legacyJSON)
+        #expect(cfg.showUsage == true)
+        #expect(cfg.claude.skills == ["/custom"])
+        #expect(cfg.claude.offerSkipPermissions == false)
+        #expect(cfg.antigravity.skills == ["/plan", "/goal"])
+        #expect(cfg.antigravity.offerSkipPermissions == true)
+    }
+
+    @Test("HookEventDecoder decodes Claude Code hook envelope")
+    func decodeClaudeHook() {
+        let json = Data(#"""
+        {
+          "provider": "claude",
+          "source": "hook",
+          "pid": 4321,
+          "payload": {
+            "hook_event_name": "Notification",
+            "session_id": "claude-sess-1",
+            "transcript_path": "/tmp/claude.jsonl",
+            "cwd": "/Users/test/proj",
+            "message": "Claude needs your permission to use Bash"
+          }
+        }
+        """#.utf8)
+
+        let event = HookEventDecoder.decode(from: json)
+        #expect(event?.provider == .claude)
+        #expect(event?.sessionID == "claude-sess-1")
+        #expect(event?.pid == 4321)
+        #expect(event?.kind == .permissionRequest(message: "Claude needs your permission to use Bash"))
+    }
+
+    @Test("HookEventDecoder decodes Antigravity hook and statusLine envelopes")
+    func decodeAntigravityEvents() {
+        let preToolJSON = Data(#"""
+        {
+          "provider": "antigravity",
+          "source": "hook",
+          "pid": 9001,
+          "payload": {
+            "hookEventName": "PreToolUse",
+            "conversationId": "conv-123",
+            "transcriptPath": "/tmp/agy.jsonl",
+            "cwd": "/Users/test/proj",
+            "toolCall": { "name": "run_command" }
+          }
+        }
+        """#.utf8)
+
+        let preTool = HookEventDecoder.decode(from: preToolJSON)
+        #expect(preTool?.provider == .antigravity)
+        #expect(preTool?.sessionID == "conv-123")
+        #expect(preTool?.kind == .preToolUse(toolName: "run_command"))
+
+        let statusJSON = Data(#"""
+        {
+          "provider": "antigravity",
+          "source": "statusline",
+          "pid": 9001,
+          "payload": {
+            "conversation_id": "",
+            "product": "antigravity",
+            "agent_state": "working",
+            "tool_confirmation_pending": true,
+            "model": { "id": "gemini-4-hydrogen-high", "display_name": "Gemini 4 Hydrogen (High)" },
+            "context_window": {
+              "total_input_tokens": 12400,
+              "total_output_tokens": 850,
+              "used_percentage": 14.2
+            }
+          }
+        }
+        """#.utf8)
+
+        let statusEvent = HookEventDecoder.decode(from: statusJSON)
+        #expect(statusEvent?.provider == .antigravity)
+        #expect(statusEvent?.sessionID == "antigravity-pid-9001")
+        #expect(statusEvent?.kind == .statusUpdate(StatusUpdate(
+            agentState: "working",
+            toolConfirmationPending: true,
+            modelName: "Gemini 4 Hydrogen (High)",
+            inputTokens: 12400,
+            outputTokens: 850,
+            usedPercentage: 14.2
+        )))
+    }
+
+    @Test("SessionStore merges provisional PID session and tracks permission state")
+    func sessionLifecycle() {
+        let store = SessionStore()
+
+        // 1. StatusLine arrives before first prompt (empty conversation_id)
+        let early = NormalizedEvent(
+            provider: .antigravity,
+            kind: .statusUpdate(StatusUpdate(agentState: "idle", modelName: "Gemini 4")),
+            sessionID: "antigravity-pid-777",
+            cwd: "/Users/test/app",
+            pid: 777
+        )
+        store.apply(early)
+        #expect(store.sessions.count == 1)
+        #expect(store.activeSession?.id == "antigravity-pid-777")
+
+        // 2. PreToolUse arrives with real conversationId -> merges provisional session
+        let preTool = NormalizedEvent(
+            provider: .antigravity,
+            kind: .preToolUse(toolName: "run_command"),
+            sessionID: "conv-real",
+            transcriptPath: "/tmp/transcript.jsonl",
+            pid: 777
+        )
+        store.apply(preTool)
+        #expect(store.sessions.count == 1)
+        #expect(store.activeSession?.id == "conv-real")
+        #expect(store.activeSession?.cwd == "/Users/test/app")
+        #expect(store.activeSession?.lastToolName == "run_command")
+
+        // 3. StatusLine reports tool_confirmation_pending = true
+        let pending = NormalizedEvent(
+            provider: .antigravity,
+            kind: .statusUpdate(StatusUpdate(agentState: "reviewing", toolConfirmationPending: true)),
+            sessionID: "conv-real",
+            pid: 777
+        )
+        store.apply(pending)
+        #expect(store.activeSession?.pendingPermissionMessage == "Antigravity: allow run_command?")
+
+        // 4. Process exits -> pruned cleanly
+        let pruned = store.pruneDeadProcesses { $0 != 777 }
+        #expect(pruned == true)
+        #expect(store.isEmpty == true)
+    }
+
+    @Test("UsageTracker parses Claude and Antigravity transcript chunks")
+    func transcriptParsing() {
+        let claudeLines = Data("""
+        {"type":"user","message":{"role":"user"}}
+        {"type":"assistant","message":{"usage":{"input_tokens":100,"cache_read_input_tokens":400,"cache_creation_input_tokens":50,"output_tokens":25}}}
+        """.utf8)
+        let claudeUsage = UsageTracker.parseTranscriptChunk(claudeLines, provider: .claude)
+        #expect(claudeUsage.inputTokens == 550)
+        #expect(claudeUsage.outputTokens == 25)
+
+        let agyLines = Data("""
+        {"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT"}
+        {"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","input_tokens":1200,"cache_read_tokens":800,"output_tokens":150}
+        """.utf8)
+        let agyUsage = UsageTracker.parseTranscriptChunk(agyLines, provider: .antigravity)
+        #expect(agyUsage.inputTokens == 2000)
+        #expect(agyUsage.outputTokens == 150)
+        #expect(agyUsage.summary == "▲ 2.0k ▼ 150")
+    }
+}

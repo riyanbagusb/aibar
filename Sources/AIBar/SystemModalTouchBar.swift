@@ -2,12 +2,10 @@ import AppKit
 
 /// Presents an NSTouchBar on top of whatever app is frontmost.
 ///
-/// Honesty corner: the NSTouchBar API itself is official AppKit, but Apple
-/// never shipped a public way for a *background* app to put content on the
-/// Touch Bar. Every Touch Bar customizer (Pock, MTMR, …) uses these same
-/// two AppKit class methods, which have been stable since macOS 10.14.
-/// We look them up at runtime and quietly do nothing if a future macOS
-/// removes them — ClaudeBar degrades, it never crashes.
+/// Uses the same two runtime-checked AppKit class methods that Touch Bar
+/// customizers (Pock, MTMR, …) rely on since macOS 10.14. If Apple ever
+/// removes them, AIBar degrades gracefully without crashing.
+@MainActor
 enum SystemModalTouchBar {
     private static let presentSelector =
         NSSelectorFromString("presentSystemModalTouchBar:systemTrayItemIdentifier:")

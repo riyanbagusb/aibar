@@ -1,18 +1,18 @@
-APP = ClaudeBar
+APP = AIBar
 BUNDLE = build/$(APP).app
 BINARY = build/$(APP)
-SOURCES = $(wildcard Sources/ClaudeBar/*.swift)
+CORE_SOURCES = $(wildcard Sources/AIBarCore/*.swift)
+APP_SOURCES = $(wildcard Sources/AIBar/*.swift)
 
-.PHONY: all build bundle install clean
+.PHONY: all build bundle test install clean
 
 all: bundle
 
-# Plain swiftc keeps the build working even on minimal Command Line Tools
-# installs (some are missing SwiftPM's manifest module). `swift build`
-# works too if your toolchain is happy — see Package.swift.
-build: $(SOURCES)
+# Build with swiftc directly so minimal Command Line Tools installs work
+# without needing full Xcode; `swift build` and `swift test` work too.
+build: $(CORE_SOURCES) $(APP_SOURCES)
 	mkdir -p build
-	swiftc -O $(SOURCES) -o $(BINARY)
+	swiftc -O -swift-version 6 -module-name AIBar $(CORE_SOURCES) $(APP_SOURCES) -o $(BINARY)
 
 # Wrap the binary in a minimal .app bundle. macOS ties the Accessibility
 # permission to the bundle, so this beats a bare binary.
@@ -23,6 +23,9 @@ bundle: build
 	cp $(BINARY) $(BUNDLE)/Contents/MacOS/
 	codesign --force --sign - $(BUNDLE) 2>/dev/null || true
 	@echo "Built $(BUNDLE)"
+
+test:
+	swift test
 
 install: bundle
 	./install.sh

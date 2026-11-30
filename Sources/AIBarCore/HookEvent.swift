@@ -1,5 +1,17 @@
 import Foundation
 
+public struct QuotaBucket: Sendable, Equatable {
+    public let name: String
+    public let remainingPercentage: Double
+    public let resetInSeconds: Int?
+
+    public init(name: String, remainingPercentage: Double, resetInSeconds: Int? = nil) {
+        self.name = name
+        self.remainingPercentage = remainingPercentage
+        self.resetInSeconds = resetInSeconds
+    }
+}
+
 public struct StatusUpdate: Sendable, Equatable {
     public let agentState: String?
     public let toolConfirmationPending: Bool
@@ -8,6 +20,7 @@ public struct StatusUpdate: Sendable, Equatable {
     public let inputTokens: Int?
     public let outputTokens: Int?
     public let usedPercentage: Double?
+    public let quotas: [QuotaBucket]
 
     public init(
         agentState: String? = nil,
@@ -16,7 +29,8 @@ public struct StatusUpdate: Sendable, Equatable {
         conversationTitle: String? = nil,
         inputTokens: Int? = nil,
         outputTokens: Int? = nil,
-        usedPercentage: Double? = nil
+        usedPercentage: Double? = nil,
+        quotas: [QuotaBucket] = []
     ) {
         self.agentState = agentState
         self.toolConfirmationPending = toolConfirmationPending
@@ -25,6 +39,7 @@ public struct StatusUpdate: Sendable, Equatable {
         self.inputTokens = inputTokens
         self.outputTokens = outputTokens
         self.usedPercentage = usedPercentage
+        self.quotas = quotas
     }
 }
 
@@ -110,14 +125,18 @@ public enum HookEventDecoder {
             || payload.agentStateSnake != nil
             || payload.contextWindow != nil
             || payload.toolConfirmationPending != nil
+            || payload.quota != nil
+            || payload.rateLimits != nil
 
         let provider: AIProvider
         if let hint = providerHint {
             provider = hint
-        } else if payload.product == "antigravity" || payload.hookEventNameCamel != nil || payload.conversationId != nil || isStatusLine {
+        } else if payload.product == "antigravity" || payload.hookEventNameCamel != nil || payload.conversationId != nil || payload.quota != nil {
             provider = .antigravity
-        } else if payload.hookEventNameSnake != nil || payload.sessionIdSnake != nil {
+        } else if payload.hookEventNameSnake != nil || payload.sessionIdSnake != nil || payload.rateLimits != nil {
             provider = .claude
+        } else if isStatusLine {
+            provider = .antigravity
         } else {
             return nil
         }
@@ -125,6 +144,7 @@ public enum HookEventDecoder {
         if isStatusLine {
             let rawID = nonEmpty(payload.conversationId) ?? nonEmpty(payload.sessionIdSnake)
             let sessionID = rawID ?? pid.map { "\(provider.rawValue)-pid-\($0)" }
+            let quotas = extractQuotas(from: payload)
             let status = StatusUpdate(
                 agentState: nonEmpty(payload.agentStateSnake),
                 toolConfirmationPending: payload.toolConfirmationPending ?? false,
@@ -132,7 +152,8 @@ public enum HookEventDecoder {
                 conversationTitle: nonEmpty(payload.conversationTitle),
                 inputTokens: payload.contextWindow?.totalInputTokens,
                 outputTokens: payload.contextWindow?.totalOutputTokens,
-                usedPercentage: payload.contextWindow?.usedPercentage
+                usedPercentage: payload.contextWindow?.usedPercentage,
+                quotas: quotas
             )
             return NormalizedEvent(
                 provider: provider,
@@ -213,6 +234,37 @@ public enum HookEventDecoder {
         guard let value, !value.isEmpty else { return nil }
         return value
     }
+
+    private static func extractQuotas(from payload: PayloadDTO) -> [QuotaBucket] {
+        var buckets: [QuotaBucket] = []
+        if let quotaMap = payload.quota {
+            for key in quotaMap.keys.sorted() {
+                guard let entry = quotaMap[key], entry.disabled != true else { continue }
+                if let frac = entry.remainingFraction {
+                    let pct = max(0, min(100, frac * 100.0))
+                    buckets.append(QuotaBucket(
+                        name: key,
+                        remainingPercentage: pct,
+                        resetInSeconds: entry.resetInSeconds
+                    ))
+                }
+            }
+        }
+        if let limits = payload.rateLimits {
+            let now = Date().timeIntervalSince1970
+            if let five = limits.fiveHour, let used = five.usedPercentage {
+                let remaining = max(0, min(100, 100.0 - used))
+                let reset = five.resetsAt.map { max(0, Int($0 - now)) }
+                buckets.append(QuotaBucket(name: "5h", remainingPercentage: remaining, resetInSeconds: reset))
+            }
+            if let seven = limits.sevenDay, let used = seven.usedPercentage {
+                let remaining = max(0, min(100, 100.0 - used))
+                let reset = seven.resetsAt.map { max(0, Int($0 - now)) }
+                buckets.append(QuotaBucket(name: "7d", remainingPercentage: remaining, resetInSeconds: reset))
+            }
+        }
+        return buckets
+    }
 }
 
 private struct EnvelopeDTO: Decodable {
@@ -247,6 +299,8 @@ private struct PayloadDTO: Decodable {
     let conversationTitle: String?
     let model: ModelDTO?
     let contextWindow: ContextWindowDTO?
+    let quota: [String: AntigravityQuotaDTO]?
+    let rateLimits: ClaudeRateLimitsDTO?
 
     enum CodingKeys: String, CodingKey {
         case hookEventNameSnake = "hook_event_name"
@@ -264,6 +318,40 @@ private struct PayloadDTO: Decodable {
         case conversationTitle = "conversation_title"
         case model
         case contextWindow = "context_window"
+        case quota
+        case rateLimits = "rate_limits"
+    }
+}
+
+private struct AntigravityQuotaDTO: Decodable {
+    let remainingFraction: Double?
+    let resetInSeconds: Int?
+    let disabled: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case remainingFraction = "remaining_fraction"
+        case resetInSeconds = "reset_in_seconds"
+        case disabled
+    }
+}
+
+private struct ClaudeRateLimitsDTO: Decodable {
+    let fiveHour: ClaudeRateLimitWindowDTO?
+    let sevenDay: ClaudeRateLimitWindowDTO?
+
+    enum CodingKeys: String, CodingKey {
+        case fiveHour = "five_hour"
+        case sevenDay = "seven_day"
+    }
+}
+
+private struct ClaudeRateLimitWindowDTO: Decodable {
+    let usedPercentage: Double?
+    let resetsAt: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case usedPercentage = "used_percentage"
+        case resetsAt = "resets_at"
     }
 }
 

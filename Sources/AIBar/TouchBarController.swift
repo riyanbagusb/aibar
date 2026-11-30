@@ -40,7 +40,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         usageTracker.onUpdate = { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.usageLabel?.stringValue = self.usageTracker.summary(for: self.activeSessionID)
+                self.updateUsageLabel()
             }
         }
     }
@@ -49,7 +49,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         self.activeSessionID = sessionID
         self.isWorking = isWorking
         glyphView?.isWorking = isWorking
-        usageLabel?.stringValue = usageTracker.summary(for: sessionID)
+        updateUsageLabel()
 
         // Avoid tearing down and flickering an identical bar layout.
         if presentedBar != nil && mode == self.mode { return }
@@ -127,7 +127,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
             let item = NSCustomTouchBarItem(identifier: identifier)
             let label = NSTextField(labelWithString: usageTracker.summary(for: activeSessionID))
             label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
-            label.textColor = .secondaryLabelColor
+            label.textColor = usageTextColor(for: usageTracker.usage(for: activeSessionID))
             usageLabel = label
             item.view = label
             return item
@@ -176,6 +176,22 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         default:
             return nil
         }
+    }
+
+    private func updateUsageLabel() {
+        let usage = usageTracker.usage(for: activeSessionID)
+        usageLabel?.stringValue = usage.summary
+        usageLabel?.textColor = usageTextColor(for: usage)
+        usageLabel?.invalidateIntrinsicContentSize()
+    }
+
+    private func usageTextColor(for usage: TokenUsage) -> NSColor {
+        guard let lowest = usage.lowestQuotaPercentage else {
+            return .secondaryLabelColor
+        }
+        if lowest <= 10 { return .systemRed }
+        if lowest <= 25 { return .systemOrange }
+        return .secondaryLabelColor
     }
 
     private func button(

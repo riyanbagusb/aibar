@@ -8,14 +8,14 @@ When an AI CLI session is active in a frontmost terminal or supported IDE, the T
 
 ```text
 Claude:
-┌────┬──────────────────┬────────────────────────────────┐
-│ ✳  │ ▲ 41.2k ▼ 2.3k   │   /code-review  /simplify      │
-└────┴──────────────────┴────────────────────────────────┘
+┌────┬───────────────────────────────────┬───────────────────────────────┐
+│ ✳  │ ▲ 41.2k ▼ 2.3k · 8% · 5h 82% · 7d 94% │  /code-review  /simplify   │
+└────┴───────────────────────────────────┴───────────────────────────────┘
 
 Antigravity:
-┌────┬──────────────────────┬────────────────────────────┐
-│ ✦  │ ▲ 88.2k ▼ 61.1k · 14%│   /plan  /compact  /diff   │
-└────┴──────────────────────┴────────────────────────────┘
+┌────┬──────────────────────────────┬────────────────────────────────────┐
+│ ✦  │ ▲ 88.2k ▼ 61.1k · 14% · 7d 94% │   /plan  /compact  /diff         │
+└────┴──────────────────────────────┴────────────────────────────────────┘
 ```
 
 And when an agent asks for confirmation, the bar switches to contextual approval buttons:
@@ -41,7 +41,7 @@ When the session ends (or you switch away from your terminal), the Touch Bar ret
   - Claude Code: `Allow Once` (`1`), `Always Allow` (`2`), `Reject` (`Esc`).
   - Antigravity CLI: `Approve` (`y`), `Reject` (`n`).
 - **Per-provider skill shortcuts** — configure separate slash-command buttons for `claude` and `antigravity` in `~/.aibar/config.json`.
-- **Live token & context usage** — reads Claude Code transcripts and Antigravity `statusLine` / `transcript.jsonl` metrics in real time.
+- **Live token, context & quota usage** — reads Claude Code (`statusLine` + transcripts) and Antigravity (`statusLine` `quota` & `context_window` + transcripts) to show tokens, context `%`, and remaining quota (`5h` / `7d` / model buckets) directly on the bar without typing `/usage`.
 - **Optional `⚡ skip perms`** — disabled by default; set `"offerSkipPermissions": true` per provider to type `claude --dangerously-skip-permissions` or `agy --dangerously-skip-permissions` (without pressing Return).
 - **Clean bar by default** — hides the redundant `esc` and system `✕` buttons on Touch Bar Macs with a physical Esc key (enable `showEscKey` / `showCloseBox` in `config.json` if needed).
 - **Process-liveness cleanup** — automatically cleans up exited Antigravity CLI sessions even without a `SessionEnd` hook.

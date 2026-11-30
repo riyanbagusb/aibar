@@ -30,7 +30,7 @@ rm -rf "$APP_DEST"
 cp -R "$APP_SRC" "$APP_DEST"
 
 echo "Installing relay scripts to $HOOKS_DIR"
-cp hooks/aibar-relay.sh hooks/aibar-claude-relay.sh hooks/aibar-agy-relay.sh hooks/aibar-agy-statusline.sh "$HOOKS_DIR/"
+cp hooks/aibar-relay.sh hooks/aibar-claude-relay.sh hooks/aibar-claude-statusline.sh hooks/aibar-agy-relay.sh hooks/aibar-agy-statusline.sh "$HOOKS_DIR/"
 chmod +x "$HOOKS_DIR"/*.sh
 
 if [ ! -f "$AIBAR_DIR/config.json" ]; then
@@ -52,11 +52,11 @@ if [ ! -f "$AIBAR_DIR/config.json" ]; then
 EOF
 fi
 
-echo "Registering Claude Code hooks in $CLAUDE_SETTINGS"
-python3 - "$CLAUDE_SETTINGS" "$HOOKS_DIR/aibar-claude-relay.sh" <<'PYEOF'
+echo "Registering Claude Code hooks and statusLine in $CLAUDE_SETTINGS"
+python3 - "$CLAUDE_SETTINGS" "$HOOKS_DIR/aibar-claude-relay.sh" "$HOOKS_DIR/aibar-claude-statusline.sh" <<'PYEOF'
 import json, os, sys
 
-settings_path, relay = sys.argv[1], sys.argv[2]
+settings_path, relay, statusline_cmd = sys.argv[1], sys.argv[2], sys.argv[3]
 settings = {}
 if os.path.exists(settings_path):
     with open(settings_path) as f:
@@ -75,10 +75,14 @@ for event in ["SessionStart", "SessionEnd", "Notification", "Stop", "UserPromptS
     if not already:
         entries.append({"hooks": [relay_hook]})
 
+existing_sl = settings.get("statusLine")
+if existing_sl is None or (isinstance(existing_sl, dict) and existing_sl.get("command") in (None, "", statusline_cmd)):
+    settings["statusLine"] = {"type": "command", "command": statusline_cmd}
+
 with open(settings_path, "w") as f:
     json.dump(settings, f, indent=2)
     f.write("\n")
-print("  Claude Code hooks registered")
+print("  Claude Code hooks & statusLine registered")
 PYEOF
 
 echo "Registering Antigravity CLI hooks in $AGY_HOOKS"

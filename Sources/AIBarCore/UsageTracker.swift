@@ -4,19 +4,81 @@ public struct TokenUsage: Sendable, Equatable {
     public var inputTokens: Int = 0
     public var outputTokens: Int = 0
     public var usedPercentage: Double?
+    public var quotas: [QuotaBucket] = []
 
-    public init(inputTokens: Int = 0, outputTokens: Int = 0, usedPercentage: Double? = nil) {
+    public init(
+        inputTokens: Int = 0,
+        outputTokens: Int = 0,
+        usedPercentage: Double? = nil,
+        quotas: [QuotaBucket] = []
+    ) {
         self.inputTokens = inputTokens
         self.outputTokens = outputTokens
         self.usedPercentage = usedPercentage
+        self.quotas = quotas
+    }
+
+    public var lowestQuotaPercentage: Double? {
+        quotas.map(\.remainingPercentage).min()
     }
 
     public var summary: String {
-        let base = "▲ \(Self.compact(inputTokens)) ▼ \(Self.compact(outputTokens))"
+        var parts = ["▲ \(Self.compact(inputTokens)) ▼ \(Self.compact(outputTokens))"]
         if let pct = usedPercentage, pct > 0 {
-            return "\(base) · \(Int(pct.rounded()))%"
+            parts.append("\(Int(pct.rounded()))%")
         }
-        return base
+        if let quotaSummary = Self.compactQuotaSummary(quotas) {
+            parts.append(quotaSummary)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    public static func compactQuotaSummary(_ quotas: [QuotaBucket]) -> String? {
+        guard !quotas.isEmpty else { return nil }
+        if quotas.count == 1, let only = quotas.first {
+            let label = compactBucketLabel(only.name)
+            return "\(label) \(Int(only.remainingPercentage.rounded()))%"
+        }
+        if quotas.count == 2 {
+            return quotas.map { "\(compactBucketLabel($0.name)) \(Int($0.remainingPercentage.rounded()))%" }
+                .joined(separator: " · ")
+        }
+        if let lowest = quotas.min(by: { $0.remainingPercentage < $1.remainingPercentage }) {
+            let label = compactBucketLabel(lowest.name)
+            return "\(label) \(Int(lowest.remainingPercentage.rounded()))%"
+        }
+        return nil
+    }
+
+    public static func compactBucketLabel(_ name: String) -> String {
+        let lower = name.lowercased()
+        if lower == "5h" || lower.contains("five_hour") || lower.contains("5-hour") {
+            return "5h"
+        }
+        if lower == "7d" || lower.contains("seven_day") || lower.contains("weekly") {
+            return "7d"
+        }
+        if lower.contains("pro") {
+            return "Pro"
+        }
+        if lower.contains("flash") {
+            return "Flash"
+        }
+        if lower.contains("claude") {
+            return "Claude"
+        }
+        let cleaned = name.replacingOccurrences(of: "gemini-", with: "")
+        return cleaned.count <= 8 ? cleaned : "Q"
+    }
+
+    public static func formatResetDuration(_ seconds: Int) -> String {
+        if seconds <= 60 { return "<1m" }
+        let days = seconds / 86_400
+        let hours = (seconds % 86_400) / 3_600
+        let mins = (seconds % 3_600) / 60
+        if days > 0 { return "\(days)d \(hours)h" }
+        if hours > 0 { return "\(hours)h \(mins)m" }
+        return "\(mins)m"
     }
 
     public static func compact(_ n: Int) -> String {
@@ -28,8 +90,8 @@ public struct TokenUsage: Sendable, Equatable {
     }
 }
 
-/// Tracks token usage per active session, either directly from Antigravity's
-/// statusLine payload or by tailing Claude / Antigravity transcript JSONL files.
+/// Tracks token usage and model quotas per active session, either directly from
+/// statusLine payloads or by tailing Claude / Antigravity transcript JSONL files.
 public final class UsageTracker: @unchecked Sendable {
     public var onUpdate: (@Sendable () -> Void)?
 
@@ -53,22 +115,29 @@ public final class UsageTracker: @unchecked Sendable {
         return usage.summary
     }
 
-    public func usage(for sessionID: String) -> TokenUsage {
-        usageBySession[sessionID] ?? TokenUsage()
+    public func usage(for sessionID: String?) -> TokenUsage {
+        guard let sessionID else { return TokenUsage() }
+        return usageBySession[sessionID] ?? TokenUsage()
     }
 
     public func updateDirect(
         sessionID: String,
         inputTokens: Int?,
         outputTokens: Int?,
-        usedPercentage: Double?
+        usedPercentage: Double?,
+        quotas: [QuotaBucket] = []
     ) {
-        guard inputTokens != nil || outputTokens != nil || usedPercentage != nil else { return }
-        directSessions.insert(sessionID)
+        guard inputTokens != nil || outputTokens != nil || usedPercentage != nil || !quotas.isEmpty else {
+            return
+        }
+        if inputTokens != nil || outputTokens != nil {
+            directSessions.insert(sessionID)
+        }
         var current = usageBySession[sessionID] ?? TokenUsage()
         if let inputTokens { current.inputTokens = inputTokens }
         if let outputTokens { current.outputTokens = outputTokens }
         if let usedPercentage { current.usedPercentage = usedPercentage }
+        if !quotas.isEmpty { current.quotas = quotas }
         if usageBySession[sessionID] != current {
             usageBySession[sessionID] = current
             notifyUpdate()
@@ -80,7 +149,8 @@ public final class UsageTracker: @unchecked Sendable {
         if cursors[sessionID]?.url != url {
             cursors[sessionID] = TranscriptCursor(url: url, provider: provider, readOffset: 0)
             if !directSessions.contains(sessionID) {
-                usageBySession[sessionID] = TokenUsage()
+                let existingQuotas = usageBySession[sessionID]?.quotas ?? []
+                usageBySession[sessionID] = TokenUsage(quotas: existingQuotas)
             }
         }
         ensurePolling()

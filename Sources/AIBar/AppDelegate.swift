@@ -92,7 +92,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     sessionID: session.id,
                     inputTokens: status.inputTokens,
                     outputTokens: status.outputTokens,
-                    usedPercentage: status.usedPercentage
+                    usedPercentage: status.usedPercentage,
+                    quotas: status.quotas
                 )
             }
             if let transcript = session.transcriptPath {
@@ -358,6 +359,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 item.representedObject = session.id
                 item.state = (session.id == sessionStore.activeSessionID) ? .on : .off
                 menu.addItem(item)
+            }
+
+            let activeUsage = usageTracker.usage(for: sessionStore.activeSessionID)
+            if !activeUsage.quotas.isEmpty {
+                menu.addItem(.separator())
+                menu.addItem(NSMenuItem(title: "Quota", action: nil, keyEquivalent: ""))
+                for bucket in activeUsage.quotas {
+                    let pct = Int(bucket.remainingPercentage.rounded())
+                    let resetSuffix = bucket.resetInSeconds.map { " (resets in \(TokenUsage.formatResetDuration($0)))" } ?? ""
+                    let qItem = NSMenuItem(
+                        title: "  \(bucket.name): \(pct)% left\(resetSuffix)",
+                        action: nil,
+                        keyEquivalent: ""
+                    )
+                    menu.addItem(qItem)
+                }
             }
         }
 

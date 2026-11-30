@@ -89,6 +89,9 @@ struct AIBarCoreTests {
               "total_input_tokens": 12400,
               "total_output_tokens": 850,
               "used_percentage": 14.2
+            },
+            "quota": {
+              "gemini-weekly": { "remaining_fraction": 0.9378, "reset_in_seconds": 3600 }
             }
           }
         }
@@ -105,8 +108,37 @@ struct AIBarCoreTests {
             conversationTitle: "Refactor auth middleware",
             inputTokens: 12400,
             outputTokens: 850,
-            usedPercentage: 14.2
+            usedPercentage: 14.2,
+            quotas: [QuotaBucket(name: "gemini-weekly", remainingPercentage: 93.78, resetInSeconds: 3600)]
         )))
+
+        let claudeStatusJSON = Data(#"""
+        {
+          "provider": "claude",
+          "source": "statusline",
+          "pid": 50305,
+          "payload": {
+            "session_id": "claude-1",
+            "context_window": { "total_input_tokens": 5000, "total_output_tokens": 300, "used_percentage": 8.0 },
+            "rate_limits": {
+              "five_hour": { "used_percentage": 18.0 },
+              "seven_day": { "used_percentage": 6.0 }
+            }
+          }
+        }
+        """#.utf8)
+
+        let claudeStatus = HookEventDecoder.decode(from: claudeStatusJSON)
+        #expect(claudeStatus?.provider == .claude)
+        if case let .statusUpdate(update)? = claudeStatus?.kind {
+            #expect(update.quotas.count == 2)
+            #expect(update.quotas[0].name == "5h")
+            #expect(update.quotas[0].remainingPercentage == 82.0)
+            #expect(update.quotas[1].name == "7d")
+            #expect(update.quotas[1].remainingPercentage == 94.0)
+        } else {
+            Issue.record("Expected statusUpdate for Claude statusline")
+        }
     }
 
     @Test("SessionStore auto-switches between concurrent Claude and Antigravity sessions without stealing focus")
@@ -280,5 +312,18 @@ struct AIBarCoreTests {
         #expect(agyUsage.inputTokens == 2000)
         #expect(agyUsage.outputTokens == 150)
         #expect(agyUsage.summary == "▲ 2.0k ▼ 150")
+
+        let tracker = UsageTracker()
+        tracker.updateDirect(
+            sessionID: "s1",
+            inputTokens: 12_400,
+            outputTokens: 850,
+            usedPercentage: 14.2,
+            quotas: [
+                QuotaBucket(name: "5h", remainingPercentage: 82.0),
+                QuotaBucket(name: "7d", remainingPercentage: 94.0),
+            ]
+        )
+        #expect(tracker.summary(for: "s1") == "▲ 12.4k ▼ 850 · 14% · 5h 82% · 7d 94%")
     }
 }

@@ -20,10 +20,14 @@ struct AIBarCoreTests {
         #expect(cfg.showUsage == true)
         #expect(cfg.showEscKey == false)
         #expect(cfg.showCloseBox == false)
+        #expect(cfg.showControlStrip == true)
         #expect(cfg.claude.skills == ["/custom"])
         #expect(cfg.claude.offerSkipPermissions == false)
         #expect(cfg.antigravity.skills == ["/plan", "/goal"])
         #expect(cfg.antigravity.offerSkipPermissions == false)
+
+        let noStrip = try JSONDecoder().decode(Config.self, from: Data(#"{"showControlStrip": false}"#.utf8))
+        #expect(noStrip.showControlStrip == false)
     }
 
     @Test("HookEventDecoder decodes Claude Code hook envelope")
@@ -246,8 +250,41 @@ struct AIBarCoreTests {
         )
         store.apply(pending)
         #expect(store.activeSession?.pendingPermissionMessage == "Antigravity: allow run_command?")
+        #expect(store.activeSession?.lastTurnCompletedAt == nil)
 
-        // 4. Process exits -> pruned cleanly
+        // 4. Transition from working -> idle marks completion for mascot celebration, then new turn clears it
+        store.apply(NormalizedEvent(
+            provider: .antigravity,
+            kind: .statusUpdate(StatusUpdate(agentState: "working")),
+            sessionID: "conv-real",
+            pid: 777
+        ))
+        #expect(store.activeSession?.isWorking == true)
+        store.apply(NormalizedEvent(
+            provider: .antigravity,
+            kind: .statusUpdate(StatusUpdate(agentState: "idle")),
+            sessionID: "conv-real",
+            pid: 777
+        ))
+        #expect(store.activeSession?.isWorking == false)
+        #expect(store.activeSession?.lastTurnCompletedAt != nil)
+
+        store.apply(NormalizedEvent(
+            provider: .antigravity,
+            kind: .turnStart,
+            sessionID: "conv-real",
+            pid: 777
+        ))
+        #expect(store.activeSession?.lastTurnCompletedAt == nil)
+        store.apply(NormalizedEvent(
+            provider: .antigravity,
+            kind: .turnEnd,
+            sessionID: "conv-real",
+            pid: 777
+        ))
+        #expect(store.activeSession?.lastTurnCompletedAt != nil)
+
+        // 5. Process exits -> pruned cleanly
         let pruned = store.pruneDeadProcesses { $0 != 777 }
         #expect(pruned == true)
         #expect(store.isEmpty == true)

@@ -16,6 +16,7 @@ public struct Config: Codable, Sendable, Equatable {
     public var showUsage: Bool = true
     public var showEscKey: Bool = false
     public var showCloseBox: Bool = false
+    public var showControlStrip: Bool = true
 
     /// Apps that count as a terminal or host IDE running an AI CLI session.
     /// The Touch Bar only takes over while one of these is frontmost.
@@ -72,7 +73,7 @@ public struct Config: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case showUsage, showEscKey, showCloseBox, terminalBundleIDs, claude, antigravity
+        case showUsage, showEscKey, showCloseBox, showControlStrip, terminalBundleIDs, claude, antigravity
         // Legacy ClaudeBar top-level keys kept as fallback for Claude config.
         case skills, offerSkipPermissions
     }
@@ -86,6 +87,7 @@ public struct Config: Codable, Sendable, Equatable {
         showUsage = try c.decodeIfPresent(Bool.self, forKey: .showUsage) ?? defaults.showUsage
         showEscKey = try c.decodeIfPresent(Bool.self, forKey: .showEscKey) ?? defaults.showEscKey
         showCloseBox = try c.decodeIfPresent(Bool.self, forKey: .showCloseBox) ?? defaults.showCloseBox
+        showControlStrip = try c.decodeIfPresent(Bool.self, forKey: .showControlStrip) ?? defaults.showControlStrip
         terminalBundleIDs = try c.decodeIfPresent([String].self, forKey: .terminalBundleIDs) ?? defaults.terminalBundleIDs
 
         let legacySkills = try c.decodeIfPresent([String].self, forKey: .skills)

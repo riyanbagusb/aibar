@@ -17,16 +17,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var livenessTimer: Timer?
     private var focusSyncTimer: Timer?
+    private var previewExpiryTimer: Timer?
+    private var doneExpiryTimer: Timer?
     private var axObserver: AXObserver?
     private var observedPID: pid_t?
     private var terminalIsFrontmost = false
     private var touchBarPaused = false
     private var frontmostAppPID: pid_t?
     private var lastObservedWindowTitle: String?
+    private var previewState: (mood: MascotMood, until: Date)?
+
+    private static let doneHoldDuration: TimeInterval = 12
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setUpMenuBarItem()
         KeySender.ensureTrusted()
+
+        touchBarController.onTrayTap = { [weak self] in
+            self?.activateSessionTerminalOrPreview()
+        }
 
         try? FileManager.default.createDirectory(
             at: Config.directory,
@@ -65,6 +74,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         livenessTimer?.invalidate()
         focusSyncTimer?.invalidate()
+        previewExpiryTimer?.invalidate()
+        doneExpiryTimer?.invalidate()
         tearDownAXObserver()
         usageTracker.stop()
         socketServer?.stop()
@@ -295,23 +306,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Touch Bar State
 
     private func refreshTouchBar() {
+        touchBarController.setTrayPresence(!sessionStore.isEmpty && !touchBarPaused)
+
+        if let preview = previewState, Date() < preview.until, !touchBarPaused {
+            let provider = sessionStore.activeSession?.provider ?? .claude
+            touchBarController.show(
+                .idle(provider: provider),
+                sessionID: sessionStore.activeSessionID,
+                mood: preview.mood
+            )
+            return
+        } else if previewState != nil {
+            previewState = nil
+        }
+
         guard !touchBarPaused, terminalIsFrontmost, let session = sessionStore.activeSession else {
             touchBarController.dismiss()
             return
         }
+
+        let mood = currentMood(for: session)
+        scheduleDoneExpiryIfNeeded(for: session, mood: mood)
+
         if let message = session.pendingPermissionMessage {
             touchBarController.show(
                 .permission(provider: session.provider, message: message),
                 sessionID: session.id,
-                isWorking: session.isWorking
+                mood: mood
             )
         } else {
             touchBarController.show(
                 .idle(provider: session.provider),
                 sessionID: session.id,
-                isWorking: session.isWorking
+                mood: mood
             )
         }
+    }
+
+    private func currentMood(for session: SessionState) -> MascotMood {
+        if session.pendingPermissionMessage != nil { return .waiting }
+        if session.isWorking { return .working }
+        if let doneAt = session.lastTurnCompletedAt,
+           Date().timeIntervalSince(doneAt) < Self.doneHoldDuration {
+            return .done
+        }
+        return .idle
+    }
+
+    private func scheduleDoneExpiryIfNeeded(for session: SessionState, mood: MascotMood) {
+        doneExpiryTimer?.invalidate()
+        doneExpiryTimer = nil
+        guard mood == .done, let doneAt = session.lastTurnCompletedAt else { return }
+        let remaining = Self.doneHoldDuration - Date().timeIntervalSince(doneAt)
+        guard remaining > 0 else { return }
+        doneExpiryTimer = Timer.scheduledTimer(withTimeInterval: remaining + 0.05, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshTouchBar()
+            }
+        }
+    }
+
+    private func activateSessionTerminalOrPreview() {
+        let runningTerminals = NSWorkspace.shared.runningApplications.filter {
+            isTerminal($0) && !$0.isHidden
+        }
+        if let terminal = runningTerminals.first ?? NSWorkspace.shared.runningApplications.first(where: { isTerminal($0) }) {
+            terminal.activate(options: [.activateAllWindows])
+            terminalIsFrontmost = true
+            frontmostAppPID = terminal.processIdentifier
+        }
+        refreshTouchBar()
     }
 
     // MARK: - Menu Bar
@@ -392,6 +456,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pauseItem.target = self
         menu.addItem(pauseItem)
 
+        let previewSubmenu = NSMenu()
+        for mood in MascotMood.allCases {
+            let item = NSMenuItem(
+                title: mood.menuTitle,
+                action: #selector(previewAnimation(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = mood.rawValue
+            previewSubmenu.addItem(item)
+        }
+        let previewRoot = NSMenuItem(title: "Preview animation", action: nil, keyEquivalent: "")
+        menu.setSubmenu(previewSubmenu, for: previewRoot)
+        menu.addItem(previewRoot)
+
         let configItem = NSMenuItem(
             title: "Open Config Folder (~/.aibar)",
             action: #selector(openConfigFolder),
@@ -422,6 +501,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let sessionID = sender.representedObject as? String else { return }
         sessionStore.selectSession(id: sessionID)
         refreshTouchBar()
+    }
+
+    @objc private func previewAnimation(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let mood = MascotMood(rawValue: raw) else { return }
+        let duration: TimeInterval = (mood == .done) ? 14 : 10
+        touchBarPaused = false
+        previewState = (mood: mood, until: Date().addingTimeInterval(duration))
+        previewExpiryTimer?.invalidate()
+        previewExpiryTimer = Timer.scheduledTimer(withTimeInterval: duration + 0.05, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.previewState = nil
+                self?.refreshTouchBar()
+            }
+        }
+        refreshTouchBar()
+        touchBarController.restartMascotAnimation()
     }
 
     @objc private func openConfigFolder() {

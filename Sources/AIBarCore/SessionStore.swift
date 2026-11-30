@@ -13,6 +13,7 @@ public struct SessionState: Sendable, Equatable {
     public var pendingPermissionMessage: String?
     public var modelName: String?
     public var conversationTitle: String?
+    public var lastTurnCompletedAt: Date?
 
     public init(
         id: String,
@@ -26,7 +27,8 @@ public struct SessionState: Sendable, Equatable {
         lastToolName: String? = nil,
         pendingPermissionMessage: String? = nil,
         modelName: String? = nil,
-        conversationTitle: String? = nil
+        conversationTitle: String? = nil,
+        lastTurnCompletedAt: Date? = nil
     ) {
         self.id = id
         self.provider = provider
@@ -40,6 +42,7 @@ public struct SessionState: Sendable, Equatable {
         self.pendingPermissionMessage = pendingPermissionMessage
         self.modelName = modelName
         self.conversationTitle = conversationTitle
+        self.lastTurnCompletedAt = lastTurnCompletedAt
     }
 }
 
@@ -107,6 +110,7 @@ public final class SessionStore {
         switch event.kind {
         case .sessionStart:
             state.pendingPermissionMessage = nil
+            state.lastTurnCompletedAt = nil
             shouldFocus = true
 
         case .sessionEnd:
@@ -114,6 +118,7 @@ public final class SessionStore {
 
         case let .preToolUse(toolName):
             state.isWorking = true
+            state.lastTurnCompletedAt = nil
             if let toolName { state.lastToolName = toolName }
 
         case .postToolUse:
@@ -123,15 +128,18 @@ public final class SessionStore {
         case .turnStart:
             state.isWorking = true
             state.pendingPermissionMessage = nil
+            state.lastTurnCompletedAt = nil
             shouldFocus = true
 
         case .turnEnd:
             state.isWorking = false
             state.lastToolName = nil
             state.pendingPermissionMessage = nil
+            state.lastTurnCompletedAt = Date()
 
         case let .permissionRequest(message):
             state.isWorking = false
+            state.lastTurnCompletedAt = nil
             state.pendingPermissionMessage = message
             shouldFocus = true
 
@@ -143,10 +151,18 @@ public final class SessionStore {
                 state.conversationTitle = title
             }
             if let agentState = status.agentState {
-                state.isWorking = (agentState == "working" || agentState == "tool_use" || agentState == "reviewing")
+                let wasWorking = state.isWorking
+                let nowWorking = (agentState == "working" || agentState == "tool_use" || agentState == "reviewing")
+                state.isWorking = nowWorking
+                if nowWorking {
+                    state.lastTurnCompletedAt = nil
+                } else if wasWorking && !status.toolConfirmationPending {
+                    state.lastTurnCompletedAt = Date()
+                }
             }
             if status.toolConfirmationPending {
                 state.isWorking = false
+                state.lastTurnCompletedAt = nil
                 if let tool = state.lastToolName {
                     state.pendingPermissionMessage = "Antigravity: allow \(tool)?"
                 } else {

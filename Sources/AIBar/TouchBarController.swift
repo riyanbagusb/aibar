@@ -5,10 +5,10 @@ import AIBarCore
 
 /// Owns the system-modal Touch Bar layouts for Claude Code and Antigravity CLI:
 ///
-///   idle:        [esc] [glyph] [usage]            [skills…] [⚡ skip perms]
-///   permission:
-///     claude:      [esc] [✳] [message]  [Allow Once] [Always Allow] [Reject]
-///     antigravity: [esc] [✦] [message]  [Approve] [Reject]
+///   idle / working / done:  [esc] [mascot 30fps] [usage]            [skills…] [⚡ skip perms]
+///   waiting (permission):
+///     claude:               [esc] [mascot ?]     [message]  [Allow Once] [Always Allow] [Reject]
+///     antigravity:          [esc] [mascot ?]     [message]  [Approve] [Reject]
 @MainActor
 final class TouchBarController: NSObject, NSTouchBarDelegate {
     enum Mode: Equatable {
@@ -25,30 +25,60 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
 
     private let config: Config
     private let usageTracker: UsageTracker
+    private let trayIdentifier: NSTouchBarItem.Identifier?
     private var presentedBar: NSTouchBar?
     private var mode: Mode = .idle(provider: .claude)
     private var activeSessionID: String?
-    private var isWorking: Bool = false
+    private var mood: MascotMood = .idle
 
     private var usageLabel: NSTextField?
     private var glyphView: AIGlyphView?
+    private var trayGlyphView: AIGlyphView?
+    private var isTrayRegistered = false
+
+    var onTrayTap: (() -> Void)?
 
     init(config: Config, usageTracker: UsageTracker) {
         self.config = config
         self.usageTracker = usageTracker
+        self.trayIdentifier = (config.showControlStrip && !config.showCloseBox) ? .controlStripTray : nil
         super.init()
         usageTracker.onUpdate = { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.updateUsageLabel()
+                self?.refreshUsage()
             }
         }
     }
 
-    func show(_ mode: Mode, sessionID: String?, isWorking: Bool) {
+    func setTrayPresence(_ visible: Bool) {
+        guard let trayIdentifier else { return }
+        if visible && !isTrayRegistered {
+            let item = NSCustomTouchBarItem(identifier: trayIdentifier)
+            let view = AIGlyphView(
+                frame: NSRect(x: 0, y: 0, width: 44, height: 30),
+                provider: mode.provider,
+                mood: mood,
+                compact: true
+            )
+            view.onTap = { [weak self] in
+                self?.onTrayTap?()
+            }
+            trayGlyphView = view
+            item.view = view
+            SystemModalTouchBar.addSystemTrayItem(item)
+            isTrayRegistered = true
+        }
+        guard isTrayRegistered else { return }
+        SystemModalTouchBar.setControlStripPresence(trayIdentifier, present: visible)
+    }
+
+    func show(_ mode: Mode, sessionID: String?, mood: MascotMood) {
         self.activeSessionID = sessionID
-        self.isWorking = isWorking
-        glyphView?.isWorking = isWorking
+        self.mood = mood
+        glyphView?.provider = mode.provider
+        glyphView?.mood = mood
+        trayGlyphView?.provider = mode.provider
+        trayGlyphView?.mood = mood
         updateUsageLabel()
 
         // Avoid tearing down and flickering an identical bar layout.
@@ -87,17 +117,31 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
             bar.defaultItemIdentifiers = ids
         }
 
-        SystemModalTouchBar.present(bar, showCloseBox: config.showCloseBox)
+        SystemModalTouchBar.present(
+            bar,
+            showCloseBox: config.showCloseBox,
+            trayIdentifier: trayIdentifier
+        )
         presentedBar = bar
     }
 
     func dismiss() {
         if let bar = presentedBar {
-            SystemModalTouchBar.dismiss(bar)
+            SystemModalTouchBar.dismiss(bar, minimizeToTray: trayIdentifier != nil)
             presentedBar = nil
             usageLabel = nil
             glyphView = nil
         }
+    }
+
+    func restartMascotAnimation() {
+        glyphView?.restartAnimation()
+        trayGlyphView?.restartAnimation()
+    }
+
+    func refreshUsage() {
+        guard presentedBar != nil else { return }
+        updateUsageLabel()
     }
 
     // MARK: - NSTouchBarDelegate
@@ -115,10 +159,12 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         case .aiGlyph:
             let item = NSCustomTouchBarItem(identifier: identifier)
             let view = AIGlyphView(
-                frame: NSRect(x: 0, y: 0, width: 30, height: 30),
+                frame: NSRect(x: 0, y: 0, width: 76, height: 30),
                 provider: provider,
-                isWorking: isWorking
+                mood: mood,
+                compact: false
             )
+            view.setContentCompressionResistancePriority(.required, for: .horizontal)
             glyphView = view
             item.view = view
             return item
@@ -126,9 +172,10 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         case .usage:
             let item = NSCustomTouchBarItem(identifier: identifier)
             let label = NSTextField(labelWithString: usageTracker.summary(for: activeSessionID))
-            label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
+            label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
             label.textColor = usageTextColor(for: usageTracker.usage(for: activeSessionID))
-            label.setContentCompressionResistancePriority(.required, for: .horizontal)
+            label.lineBreakMode = .byTruncatingTail
+            label.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
             usageLabel = label
             item.view = label
             return item
@@ -137,10 +184,11 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
             let item = NSCustomTouchBarItem(identifier: identifier)
             let stack = NSStackView()
             stack.orientation = .horizontal
-            stack.spacing = 8
+            stack.spacing = 6
             for skill in config.providerConfig(for: provider).skills {
                 let b = NSButton(title: skill, target: self, action: #selector(runSkill(_:)))
                 b.bezelColor = NSColor.darkGray
+                b.setContentCompressionResistancePriority(.required, for: .horizontal)
                 stack.addArrangedSubview(b)
             }
             item.view = stack
@@ -177,11 +225,6 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         default:
             return nil
         }
-    }
-
-    func refreshUsage() {
-        guard presentedBar != nil else { return }
-        updateUsageLabel()
     }
 
     private func updateUsageLabel() {
@@ -232,17 +275,17 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
 
     @objc private func allowOnce() {
         KeySender.type("1")
-        show(.idle(provider: .claude), sessionID: activeSessionID, isWorking: true)
+        show(.idle(provider: .claude), sessionID: activeSessionID, mood: .working)
     }
 
     @objc private func alwaysAllow() {
         KeySender.type("2")
-        show(.idle(provider: .claude), sessionID: activeSessionID, isWorking: true)
+        show(.idle(provider: .claude), sessionID: activeSessionID, mood: .working)
     }
 
     @objc private func approveAntigravity() {
         KeySender.type("y")
-        show(.idle(provider: .antigravity), sessionID: activeSessionID, isWorking: true)
+        show(.idle(provider: .antigravity), sessionID: activeSessionID, mood: .working)
     }
 
     @objc private func reject() {
@@ -252,11 +295,12 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         case .antigravity:
             KeySender.type("n")
         }
-        show(.idle(provider: mode.provider), sessionID: activeSessionID, isWorking: false)
+        show(.idle(provider: mode.provider), sessionID: activeSessionID, mood: .idle)
     }
 }
 
 private extension NSTouchBarItem.Identifier {
+    static let controlStripTray = Self("dev.aibar.tray")
     static let escKey = Self("dev.aibar.esc")
     static let aiGlyph = Self("dev.aibar.glyph")
     static let usage = Self("dev.aibar.usage")

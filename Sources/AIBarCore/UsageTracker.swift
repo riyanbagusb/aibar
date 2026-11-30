@@ -25,7 +25,7 @@ public struct TokenUsage: Sendable, Equatable {
     public var summary: String {
         var parts = ["▲ \(Self.compact(inputTokens)) ▼ \(Self.compact(outputTokens))"]
         if let pct = usedPercentage, pct > 0 {
-            parts.append("\(Int(pct.rounded()))%")
+            parts.append(String(format: "%.2f%%", pct))
         }
         if let quotaSummary = Self.compactQuotaSummary(quotas) {
             parts.append(quotaSummary)
@@ -35,28 +35,83 @@ public struct TokenUsage: Sendable, Equatable {
 
     public static func compactQuotaSummary(_ quotas: [QuotaBucket]) -> String? {
         guard !quotas.isEmpty else { return nil }
-        if quotas.count == 1, let only = quotas.first {
-            let label = compactBucketLabel(only.name)
-            return "\(label) \(Int(only.remainingPercentage.rounded()))%"
+
+        let fiveHour = bestBucket(in: quotas, matching: .fiveHour)
+        let sevenDay = bestBucket(in: quotas, matching: .sevenDay)
+
+        if fiveHour != nil || sevenDay != nil {
+            var parts: [String] = []
+            if let q5 = fiveHour {
+                parts.append(String(format: "5h %.2f%%", q5.remainingPercentage))
+            }
+            if let q7 = sevenDay {
+                parts.append(String(format: "7d %.2f%%", q7.remainingPercentage))
+            }
+            // If only one window type matched and there are other distinct buckets, show the lowest other too.
+            if parts.count == 1,
+               let other = quotas
+                .filter({ $0 != fiveHour && $0 != sevenDay })
+                .min(by: { $0.remainingPercentage < $1.remainingPercentage }) {
+                parts.append(String(format: "%@ %.2f%%", compactBucketLabel(other.name, resetInSeconds: other.resetInSeconds), other.remainingPercentage))
+            }
+            return parts.joined(separator: " · ")
         }
-        if quotas.count == 2 {
-            return quotas.map { "\(compactBucketLabel($0.name)) \(Int($0.remainingPercentage.rounded()))%" }
-                .joined(separator: " · ")
+
+        if quotas.count <= 2 {
+            return quotas.map {
+                String(format: "%@ %.2f%%", compactBucketLabel($0.name, resetInSeconds: $0.resetInSeconds), $0.remainingPercentage)
+            }.joined(separator: " · ")
         }
-        if let lowest = quotas.min(by: { $0.remainingPercentage < $1.remainingPercentage }) {
-            let label = compactBucketLabel(lowest.name)
-            return "\(label) \(Int(lowest.remainingPercentage.rounded()))%"
-        }
-        return nil
+
+        let topTwo = quotas
+            .sorted { $0.remainingPercentage < $1.remainingPercentage }
+            .prefix(2)
+        return topTwo.map {
+            String(format: "%@ %.2f%%", compactBucketLabel($0.name, resetInSeconds: $0.resetInSeconds), $0.remainingPercentage)
+        }.joined(separator: " · ")
     }
 
-    public static func compactBucketLabel(_ name: String) -> String {
+    private enum QuotaWindow {
+        case fiveHour
+        case sevenDay
+    }
+
+    private static func bestBucket(in quotas: [QuotaBucket], matching window: QuotaWindow) -> QuotaBucket? {
+        let matching = quotas.filter { bucket in
+            let lower = bucket.name.lowercased()
+            switch window {
+            case .fiveHour:
+                if lower == "5h" || lower.contains("five_hour") || lower.contains("5-hour") || lower.contains("5h") {
+                    return true
+                }
+                if let reset = bucket.resetInSeconds, reset > 0, reset <= 6 * 3_600 {
+                    return true
+                }
+                return false
+            case .sevenDay:
+                if lower == "7d" || lower.contains("seven_day") || lower.contains("weekly") || lower.contains("7-day") || lower.contains("7d") {
+                    return true
+                }
+                if let reset = bucket.resetInSeconds, reset > 24 * 3_600 {
+                    return true
+                }
+                return false
+            }
+        }
+        return matching.min(by: { $0.remainingPercentage < $1.remainingPercentage })
+    }
+
+    public static func compactBucketLabel(_ name: String, resetInSeconds: Int? = nil) -> String {
         let lower = name.lowercased()
-        if lower == "5h" || lower.contains("five_hour") || lower.contains("5-hour") {
+        if lower == "5h" || lower.contains("five_hour") || lower.contains("5-hour") || lower.contains("5h") {
             return "5h"
         }
-        if lower == "7d" || lower.contains("seven_day") || lower.contains("weekly") {
+        if lower == "7d" || lower.contains("seven_day") || lower.contains("weekly") || lower.contains("7-day") || lower.contains("7d") {
             return "7d"
+        }
+        if let reset = resetInSeconds {
+            if reset > 0 && reset <= 6 * 3_600 { return "5h" }
+            if reset > 24 * 3_600 { return "7d" }
         }
         if lower.contains("pro") {
             return "Pro"

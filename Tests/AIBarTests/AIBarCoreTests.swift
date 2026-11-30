@@ -318,12 +318,26 @@ struct AIBarCoreTests {
             sessionID: "s1",
             inputTokens: 12_400,
             outputTokens: 850,
-            usedPercentage: 14.2,
+            usedPercentage: 14.24,
             quotas: [
-                QuotaBucket(name: "5h", remainingPercentage: 82.0),
-                QuotaBucket(name: "7d", remainingPercentage: 94.0),
+                QuotaBucket(name: "5h", remainingPercentage: 82.34),
+                QuotaBucket(name: "7d", remainingPercentage: 94.56),
             ]
         )
-        #expect(tracker.summary(for: "s1") == "▲ 12.4k ▼ 850 · 14% · 5h 82% · 7d 94%")
+        #expect(tracker.summary(for: "s1") == "▲ 12.4k ▼ 850 · 14.24% · 5h 82.34% · 7d 94.56%")
+
+        // Even with >2 model buckets, both 5h and 7d windows are extracted and displayed
+        tracker.updateDirect(
+            sessionID: "s2",
+            inputTokens: 5_000,
+            outputTokens: 400,
+            usedPercentage: 6.5,
+            quotas: [
+                QuotaBucket(name: "gemini-pro", remainingPercentage: 75.12, resetInSeconds: 14_400),
+                QuotaBucket(name: "gemini-flash", remainingPercentage: 98.40, resetInSeconds: 14_400),
+                QuotaBucket(name: "gemini-weekly", remainingPercentage: 93.78, resetInSeconds: 560_580),
+            ]
+        )
+        #expect(tracker.summary(for: "s2") == "▲ 5.0k ▼ 400 · 6.50% · 5h 75.12% · 7d 93.78%")
     }
 }

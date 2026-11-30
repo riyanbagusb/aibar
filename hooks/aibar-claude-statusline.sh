@@ -20,12 +20,12 @@ if m:
     parts.append(m)
 ctx = (d.get("context_window") or {}).get("used_percentage")
 if ctx is not None:
-    parts.append(f"ctx {round(ctx)}%")
+    parts.append(f"ctx {ctx:.2f}%")
 rl = d.get("rate_limits") or {}
 for key, label in (("five_hour", "5h"), ("seven_day", "7d")):
     used = (rl.get(key) or {}).get("used_percentage")
     if used is not None:
-        parts.append(f"{label} {max(0, round(100 - used))}%")
+        parts.append(f"{label} {max(0.0, 100.0 - used):.2f}%")
 if parts:
     print(" · ".join(parts))
 ' <<< "$PAYLOAD" 2>/dev/null || true

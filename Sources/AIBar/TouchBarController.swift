@@ -128,6 +128,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
             let label = NSTextField(labelWithString: usageTracker.summary(for: activeSessionID))
             label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
             label.textColor = usageTextColor(for: usageTracker.usage(for: activeSessionID))
+            label.setContentCompressionResistancePriority(.required, for: .horizontal)
             usageLabel = label
             item.view = label
             return item

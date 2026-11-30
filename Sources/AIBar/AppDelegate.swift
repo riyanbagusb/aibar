@@ -366,10 +366,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 menu.addItem(.separator())
                 menu.addItem(NSMenuItem(title: "Quota", action: nil, keyEquivalent: ""))
                 for bucket in activeUsage.quotas {
-                    let pct = Int(bucket.remainingPercentage.rounded())
+                    let pct = String(format: "%.2f%%", bucket.remainingPercentage)
                     let resetSuffix = bucket.resetInSeconds.map { " (resets in \(TokenUsage.formatResetDuration($0)))" } ?? ""
                     let qItem = NSMenuItem(
-                        title: "  \(bucket.name): \(pct)% left\(resetSuffix)",
+                        title: "  \(bucket.name): \(pct) left\(resetSuffix)",
                         action: nil,
                         keyEquivalent: ""
                     )

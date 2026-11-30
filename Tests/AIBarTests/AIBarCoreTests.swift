@@ -23,7 +23,7 @@ struct AIBarCoreTests {
         #expect(cfg.claude.skills == ["/custom"])
         #expect(cfg.claude.offerSkipPermissions == false)
         #expect(cfg.antigravity.skills == ["/plan", "/goal"])
-        #expect(cfg.antigravity.offerSkipPermissions == true)
+        #expect(cfg.antigravity.offerSkipPermissions == false)
     }
 
     @Test("HookEventDecoder decodes Claude Code hook envelope")
@@ -109,7 +109,7 @@ struct AIBarCoreTests {
         )))
     }
 
-    @Test("SessionStore auto-switches between concurrent Claude and Antigravity sessions by window title")
+    @Test("SessionStore auto-switches between concurrent Claude and Antigravity sessions without stealing focus")
     func windowTitleAutoSwitch() {
         let store = SessionStore()
 
@@ -117,9 +117,10 @@ struct AIBarCoreTests {
             provider: .claude,
             kind: .sessionStart,
             sessionID: "claude-1",
-            cwd: "/Users/test/backend",
+            cwd: "/Users/test/Developer",
             pid: 101,
-            tty: "ttys001"
+            tty: "ttys001",
+            processName: "2.1.332"
         ))
         store.apply(NormalizedEvent(
             provider: .antigravity,
@@ -128,19 +129,29 @@ struct AIBarCoreTests {
                 conversationTitle: "Build Touch Bar"
             )),
             sessionID: "agy-1",
-            cwd: "/Users/test/aibar",
+            cwd: "/Users/test/Developer",
             pid: 102,
-            tty: "ttys002"
+            tty: "ttys002",
+            processName: "agy"
         ))
 
         #expect(store.activeSessionID == "agy-1")
 
-        // Switch to Claude tab -> matches folder/provider in title
-        #expect(store.selectBestMatch(forWindowTitle: "backend — claude — 120x35") == true)
+        // Switch to Claude tab even when processName is versioned binary (2.1.332) or braille spinner
+        #expect(store.selectBestMatch(forWindowTitle: "Developer — 2.1.332 — 120×30") == true)
+        #expect(store.activeSessionID == "claude-1")
+
+        // Background Antigravity statusUpdate must NOT steal activeSessionID back from Claude
+        store.apply(NormalizedEvent(
+            provider: .antigravity,
+            kind: .statusUpdate(StatusUpdate(agentState: "working")),
+            sessionID: "agy-1",
+            pid: 102
+        ))
         #expect(store.activeSessionID == "claude-1")
 
         // Switch back to Antigravity tab -> matches conversation title / provider
-        #expect(store.selectBestMatch(forWindowTitle: "aibar — Build Touch Bar (agy)") == true)
+        #expect(store.selectBestMatch(forWindowTitle: "Developer — Build Touch Bar (agy)") == true)
         #expect(store.activeSessionID == "agy-1")
 
         // Ambiguous title with no distinguishing signal does not thrash active session

@@ -98,7 +98,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         syncTimers()
-        refreshTouchBar()
+        if !syncActiveSessionWithFrontmostWindow(force: true) {
+            refreshTouchBar()
+        }
     }
 
     private func syncTimers() {
@@ -138,7 +140,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             usageTracker.removeSession(removed)
         }
         syncTimers()
-        refreshTouchBar()
+        if !syncActiveSessionWithFrontmostWindow(force: true) {
+            refreshTouchBar()
+        }
     }
 
     // MARK: - Frontmost App & Tab Tracking
@@ -155,19 +159,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshTouchBar()
     }
 
-    private func syncActiveSessionWithFrontmostWindow(force: Bool = false) {
+    @discardableResult
+    private func syncActiveSessionWithFrontmostWindow(force: Bool = false) -> Bool {
         guard terminalIsFrontmost,
               sessionStore.sessions.count > 1,
               let pid = frontmostAppPID,
               let title = focusedWindowTitle(for: pid) else {
-            return
+            return false
         }
-        guard force || title != lastObservedWindowTitle else { return }
+        guard force || title != lastObservedWindowTitle else { return false }
         lastObservedWindowTitle = title
 
         if sessionStore.selectBestMatch(forWindowTitle: title) {
             refreshTouchBar()
+            return true
         }
+        return false
     }
 
     private func focusedWindowTitle(for pid: pid_t) -> String? {

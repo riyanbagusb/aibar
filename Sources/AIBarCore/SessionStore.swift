@@ -7,6 +7,7 @@ public struct SessionState: Sendable, Equatable {
     public var cwd: String?
     public var pid: Int32?
     public var tty: String?
+    public var processName: String?
     public var isWorking: Bool
     public var lastToolName: String?
     public var pendingPermissionMessage: String?
@@ -20,6 +21,7 @@ public struct SessionState: Sendable, Equatable {
         cwd: String? = nil,
         pid: Int32? = nil,
         tty: String? = nil,
+        processName: String? = nil,
         isWorking: Bool = false,
         lastToolName: String? = nil,
         pendingPermissionMessage: String? = nil,
@@ -32,6 +34,7 @@ public struct SessionState: Sendable, Equatable {
         self.cwd = cwd
         self.pid = pid
         self.tty = tty
+        self.processName = processName
         self.isWorking = isWorking
         self.lastToolName = lastToolName
         self.pendingPermissionMessage = pendingPermissionMessage
@@ -60,6 +63,7 @@ public final class SessionStore {
     public func apply(_ event: NormalizedEvent) -> SessionState? {
         let sessionID = event.sessionID ?? event.pid.map { "\(event.provider.rawValue)-pid-\($0)" } ?? event.provider.rawValue
 
+        var mergedFromProvisional = false
         // When Antigravity's statusLine starts before the first prompt, it uses a provisional
         // "<provider>-pid-<pid>" key. Once a real conversationId arrives for that PID, merge it.
         if let pid = event.pid {
@@ -70,6 +74,7 @@ public final class SessionStore {
                 merged.cwd = merged.cwd ?? provisional.cwd
                 merged.pid = merged.pid ?? provisional.pid
                 merged.tty = merged.tty ?? provisional.tty
+                merged.processName = merged.processName ?? provisional.processName
                 merged.lastToolName = merged.lastToolName ?? provisional.lastToolName
                 merged.modelName = merged.modelName ?? provisional.modelName
                 merged.conversationTitle = merged.conversationTitle ?? provisional.conversationTitle
@@ -77,6 +82,7 @@ public final class SessionStore {
                 if activeSessionID == provisionalID {
                     activeSessionID = sessionID
                 }
+                mergedFromProvisional = true
             }
         }
 
@@ -88,15 +94,20 @@ public final class SessionStore {
             return nil
         }
 
+        let isNewSession = sessions[sessionID] == nil && !mergedFromProvisional
         var state = sessions[sessionID] ?? SessionState(id: sessionID, provider: event.provider)
         if let path = event.transcriptPath { state.transcriptPath = path }
         if let cwd = event.cwd { state.cwd = cwd }
         if let pid = event.pid, pid > 1 { state.pid = pid }
         if let tty = event.tty, tty != "??" { state.tty = tty }
+        if let proc = event.processName { state.processName = proc }
+
+        var shouldFocus = isNewSession || activeSessionID == nil || sessions[activeSessionID ?? ""] == nil
 
         switch event.kind {
         case .sessionStart:
             state.pendingPermissionMessage = nil
+            shouldFocus = true
 
         case .sessionEnd:
             break
@@ -112,6 +123,7 @@ public final class SessionStore {
         case .turnStart:
             state.isWorking = true
             state.pendingPermissionMessage = nil
+            shouldFocus = true
 
         case .turnEnd:
             state.isWorking = false
@@ -121,6 +133,7 @@ public final class SessionStore {
         case let .permissionRequest(message):
             state.isWorking = false
             state.pendingPermissionMessage = message
+            shouldFocus = true
 
         case let .statusUpdate(status):
             if let model = status.modelName {
@@ -139,13 +152,16 @@ public final class SessionStore {
                 } else {
                     state.pendingPermissionMessage = "Antigravity needs your approval"
                 }
+                shouldFocus = true
             } else {
                 state.pendingPermissionMessage = nil
             }
         }
 
         sessions[sessionID] = state
-        activeSessionID = sessionID
+        if shouldFocus {
+            activeSessionID = sessionID
+        }
         return state
     }
 
@@ -166,7 +182,7 @@ public final class SessionStore {
         var tied = false
 
         for session in sessions.values {
-            let score = matchScore(for: session, loweredTitle: lowered)
+            let score = matchScore(for: session, rawTitle: title, loweredTitle: lowered)
             if score > bestScore {
                 bestScore = score
                 bestID = session.id
@@ -183,7 +199,7 @@ public final class SessionStore {
         return true
     }
 
-    private func matchScore(for session: SessionState, loweredTitle: String) -> Int {
+    private func matchScore(for session: SessionState, rawTitle: String, loweredTitle: String) -> Int {
         var score = 0
         if let tty = session.tty, !tty.isEmpty, loweredTitle.contains(tty.lowercased()) {
             score += 10
@@ -192,9 +208,19 @@ public final class SessionStore {
            loweredTitle.contains(convTitle.lowercased()) {
             score += 8
         }
+        if let proc = session.processName, proc.count >= 2,
+           loweredTitle.contains(proc.lowercased()) {
+            score += 7
+        }
         switch session.provider {
         case .claude:
-            if loweredTitle.contains("claude") || loweredTitle.contains("✳") {
+            let hasClaudeMarker = loweredTitle.contains("claude")
+                || rawTitle.contains("✳")
+                || rawTitle.contains("✻")
+                || rawTitle.contains("✽")
+                || rawTitle.contains("✶")
+                || rawTitle.unicodeScalars.contains { $0.value >= 0x2800 && $0.value <= 0x28FF }
+            if hasClaudeMarker {
                 score += 6
             }
         case .antigravity:

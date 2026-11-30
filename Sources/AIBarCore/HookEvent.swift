@@ -47,6 +47,7 @@ public struct NormalizedEvent: Sendable, Equatable {
     public let cwd: String?
     public let pid: Int32?
     public let tty: String?
+    public let processName: String?
 
     public init(
         provider: AIProvider,
@@ -55,7 +56,8 @@ public struct NormalizedEvent: Sendable, Equatable {
         transcriptPath: String? = nil,
         cwd: String? = nil,
         pid: Int32? = nil,
-        tty: String? = nil
+        tty: String? = nil,
+        processName: String? = nil
     ) {
         self.provider = provider
         self.kind = kind
@@ -64,6 +66,7 @@ public struct NormalizedEvent: Sendable, Equatable {
         self.cwd = cwd
         self.pid = pid
         self.tty = tty
+        self.processName = processName
     }
 }
 
@@ -76,12 +79,20 @@ public enum HookEventDecoder {
                 providerHint: envelope.provider,
                 sourceHint: envelope.source,
                 pid: envelope.pid,
-                tty: nonEmpty(envelope.tty)
+                tty: nonEmpty(envelope.tty),
+                processName: nonEmpty(envelope.processName)
             )
         }
 
         if let payload = try? JSONDecoder().decode(PayloadDTO.self, from: data) {
-            return normalize(payload: payload, providerHint: nil, sourceHint: nil, pid: nil, tty: nil)
+            return normalize(
+                payload: payload,
+                providerHint: nil,
+                sourceHint: nil,
+                pid: nil,
+                tty: nil,
+                processName: nil
+            )
         }
 
         return nil
@@ -92,7 +103,8 @@ public enum HookEventDecoder {
         providerHint: AIProvider?,
         sourceHint: String?,
         pid: Int32?,
-        tty: String?
+        tty: String?,
+        processName: String?
     ) -> NormalizedEvent? {
         let isStatusLine = sourceHint == "statusline"
             || payload.agentStateSnake != nil
@@ -129,7 +141,8 @@ public enum HookEventDecoder {
                 transcriptPath: nonEmpty(payload.transcriptPathSnake),
                 cwd: nonEmpty(payload.cwd),
                 pid: pid,
-                tty: tty
+                tty: tty,
+                processName: processName
             )
         }
 
@@ -162,7 +175,8 @@ public enum HookEventDecoder {
                 transcriptPath: nonEmpty(payload.transcriptPathSnake),
                 cwd: nonEmpty(payload.cwd),
                 pid: pid,
-                tty: tty
+                tty: tty,
+                processName: processName
             )
 
         case .antigravity:
@@ -189,7 +203,8 @@ public enum HookEventDecoder {
                 transcriptPath: nonEmpty(payload.transcriptPathCamel),
                 cwd: nonEmpty(payload.cwd),
                 pid: pid,
-                tty: tty
+                tty: tty,
+                processName: processName
             )
         }
     }
@@ -205,6 +220,7 @@ private struct EnvelopeDTO: Decodable {
     let source: String?
     let pid: Int32?
     let tty: String?
+    let processName: String?
     let payload: PayloadDTO?
 }
 

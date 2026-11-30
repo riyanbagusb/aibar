@@ -42,11 +42,11 @@ if [ ! -f "$AIBAR_DIR/config.json" ]; then
   "showCloseBox": false,
   "claude": {
     "skills": ["/code-review", "/simplify", "/init"],
-    "offerSkipPermissions": true
+    "offerSkipPermissions": false
   },
   "antigravity": {
     "skills": ["/plan", "/compact", "/diff", "/usage"],
-    "offerSkipPermissions": true
+    "offerSkipPermissions": false
   }
 }
 EOF

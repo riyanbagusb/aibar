@@ -4,7 +4,7 @@ public struct ProviderConfig: Codable, Sendable, Equatable {
     public var skills: [String]
     public var offerSkipPermissions: Bool
 
-    public init(skills: [String], offerSkipPermissions: Bool = true) {
+    public init(skills: [String], offerSkipPermissions: Bool = false) {
         self.skills = skills
         self.offerSkipPermissions = offerSkipPermissions
     }
@@ -37,12 +37,12 @@ public struct Config: Codable, Sendable, Equatable {
 
     public var claude: ProviderConfig = ProviderConfig(
         skills: AIProvider.claude.defaultSkills,
-        offerSkipPermissions: true
+        offerSkipPermissions: false
     )
 
     public var antigravity: ProviderConfig = ProviderConfig(
         skills: AIProvider.antigravity.defaultSkills,
-        offerSkipPermissions: true
+        offerSkipPermissions: false
     )
 
     public static var directory: URL {

@@ -8,28 +8,28 @@ When an AI CLI session is active in a frontmost terminal or supported IDE, the T
 
 ```text
 Claude:
-┌─────┬────┬──────────────────┬────────────────────────────────────────────┐
-│ esc │ ✳  │ ▲ 41.2k ▼ 2.3k   │   /code-review  /simplify   ⚡ skip perms  │
-└─────┴────┴──────────────────┴────────────────────────────────────────────┘
+┌────┬──────────────────┬────────────────────────────────────────────┐
+│ ✳  │ ▲ 41.2k ▼ 2.3k   │   /code-review  /simplify   ⚡ skip perms  │
+└────┴──────────────────┴────────────────────────────────────────────┘
 
 Antigravity:
-┌─────┬────┬──────────────────────┬────────────────────────────────────────┐
-│ esc │ ✦  │ ▲ 88.2k ▼ 61.1k · 14%│   /plan  /compact  /diff  ⚡ skip perms  │
-└─────┴────┴──────────────────────┴────────────────────────────────────────┘
+┌────┬──────────────────────┬────────────────────────────────────────┐
+│ ✦  │ ▲ 88.2k ▼ 61.1k · 14%│   /plan  /compact  /diff  ⚡ skip perms  │
+└────┴──────────────────────┴────────────────────────────────────────┘
 ```
 
 And when an agent asks for confirmation, the bar switches to contextual approval buttons:
 
 ```text
 Claude:
-┌─────┬────┬──────────────────────────────┬────────────────────────────────┐
-│ esc │ ✳  │ Claude needs your permission │ Allow Once │ Always Allow │ ✕ │
-└─────┴────┴──────────────────────────────┴────────────────────────────────┘
+┌────┬──────────────────────────────┬────────────────────────────────┐
+│ ✳  │ Claude needs your permission │ Allow Once │ Always Allow │ ✕ │
+└────┴──────────────────────────────┴────────────────────────────────┘
 
 Antigravity:
-┌─────┬────┬──────────────────────────────┬───────────────────────┐
-│ esc │ ✦  │ Antigravity: allow run_command? │ Approve │ Reject   │
-└─────┴────┴──────────────────────────────┴───────────────────────┘
+┌────┬──────────────────────────────┬───────────────────────┐
+│ ✦  │ Antigravity: allow run_command? │ Approve │ Reject   │
+└────┴──────────────────────────────┴───────────────────────┘
 ```
 
 When the session ends (or you switch away from your terminal), the Touch Bar returns to normal.
@@ -43,7 +43,7 @@ When the session ends (or you switch away from your terminal), the Touch Bar ret
 - **Per-provider skill shortcuts** — configure separate slash-command buttons for `claude` and `antigravity` in `~/.aibar/config.json`.
 - **Live token & context usage** — reads Claude Code transcripts and Antigravity `statusLine` / `transcript.jsonl` metrics in real time.
 - **`⚡ skip perms`** — types `claude --dangerously-skip-permissions` or `agy --dangerously-skip-permissions` (without pressing Return).
-- **`esc` never leaves** — always pinned at the leftmost edge while the system-modal bar is active.
+- **Clean bar by default** — hides the redundant `esc` and system `✕` buttons on Touch Bar Macs with a physical Esc key (enable `showEscKey` / `showCloseBox` in `config.json` if needed).
 - **Process-liveness cleanup** — automatically cleans up exited Antigravity CLI sessions even without a `SessionEnd` hook.
 
 ## Requirements
@@ -88,6 +88,8 @@ agy    ──statusLine (stack_default)─▶ aibar-agy-statusline.sh─┘     
 ```json
 {
   "showUsage": true,
+  "showEscKey": false,
+  "showCloseBox": false,
   "claude": {
     "skills": ["/code-review", "/simplify", "/init"],
     "offerSkipPermissions": true

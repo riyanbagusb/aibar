@@ -63,7 +63,9 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         bar.delegate = self
         switch mode {
         case .idle:
-            var ids: [NSTouchBarItem.Identifier] = [.escKey, .aiGlyph]
+            var ids: [NSTouchBarItem.Identifier] = []
+            if config.showEscKey { ids.append(.escKey) }
+            ids.append(.aiGlyph)
             if config.showUsage { ids.append(.usage) }
             ids.append(.flexibleSpace)
             if !providerConfig.skills.isEmpty { ids.append(.skills) }
@@ -71,21 +73,21 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
             bar.defaultItemIdentifiers = ids
 
         case .permission:
+            var ids: [NSTouchBarItem.Identifier] = []
+            if config.showEscKey { ids.append(.escKey) }
+            ids.append(.aiGlyph)
+            ids.append(.permissionMessage)
+            ids.append(.flexibleSpace)
             switch provider {
             case .claude:
-                bar.defaultItemIdentifiers = [
-                    .escKey, .aiGlyph, .permissionMessage, .flexibleSpace,
-                    .allowOnce, .alwaysAllow, .reject,
-                ]
+                ids.append(contentsOf: [.allowOnce, .alwaysAllow, .reject])
             case .antigravity:
-                bar.defaultItemIdentifiers = [
-                    .escKey, .aiGlyph, .permissionMessage, .flexibleSpace,
-                    .approveAgy, .reject,
-                ]
+                ids.append(contentsOf: [.approveAgy, .reject])
             }
+            bar.defaultItemIdentifiers = ids
         }
 
-        SystemModalTouchBar.present(bar)
+        SystemModalTouchBar.present(bar, showCloseBox: config.showCloseBox)
         presentedBar = bar
     }
 

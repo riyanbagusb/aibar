@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var livenessTimer: Timer?
     private var focusSyncTimer: Timer?
     private var terminalIsFrontmost = false
+    private var touchBarPaused = false
     private var frontmostAppPID: pid_t?
     private var lastObservedWindowTitle: String?
 
@@ -199,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Touch Bar State
 
     private func refreshTouchBar() {
-        guard terminalIsFrontmost, let session = sessionStore.activeSession else {
+        guard !touchBarPaused, terminalIsFrontmost, let session = sessionStore.activeSession else {
             touchBarController.dismiss()
             return
         }
@@ -260,6 +261,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(.separator())
 
+        let pauseTitle = touchBarPaused ? "Resume Touch Bar" : "Pause Touch Bar"
+        let pauseItem = NSMenuItem(
+            title: pauseTitle,
+            action: #selector(toggleTouchBarPaused),
+            keyEquivalent: ""
+        )
+        pauseItem.target = self
+        menu.addItem(pauseItem)
+
         let configItem = NSMenuItem(
             title: "Open Config Folder (~/.aibar)",
             action: #selector(openConfigFolder),
@@ -275,6 +285,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         ))
+    }
+
+    @objc private func toggleTouchBarPaused() {
+        touchBarPaused.toggle()
+        refreshTouchBar()
     }
 
     @objc private func selectSession(_ sender: NSMenuItem) {

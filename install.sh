@@ -38,6 +38,8 @@ if [ ! -f "$AIBAR_DIR/config.json" ]; then
   cat > "$AIBAR_DIR/config.json" <<'EOF'
 {
   "showUsage": true,
+  "showEscKey": false,
+  "showCloseBox": false,
   "claude": {
     "skills": ["/code-review", "/simplify", "/init"],
     "offerSkipPermissions": true

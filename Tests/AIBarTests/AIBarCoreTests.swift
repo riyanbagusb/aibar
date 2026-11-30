@@ -18,6 +18,8 @@ struct AIBarCoreTests {
 
         let cfg = try JSONDecoder().decode(Config.self, from: legacyJSON)
         #expect(cfg.showUsage == true)
+        #expect(cfg.showEscKey == false)
+        #expect(cfg.showCloseBox == false)
         #expect(cfg.claude.skills == ["/custom"])
         #expect(cfg.claude.offerSkipPermissions == false)
         #expect(cfg.antigravity.skills == ["/plan", "/goal"])

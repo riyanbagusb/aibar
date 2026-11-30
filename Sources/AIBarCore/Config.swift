@@ -14,6 +14,8 @@ public struct ProviderConfig: Codable, Sendable, Equatable {
 /// Every key is optional so partial configs merge cleanly with defaults.
 public struct Config: Codable, Sendable, Equatable {
     public var showUsage: Bool = true
+    public var showEscKey: Bool = false
+    public var showCloseBox: Bool = false
 
     /// Apps that count as a terminal or host IDE running an AI CLI session.
     /// The Touch Bar only takes over while one of these is frontmost.
@@ -70,7 +72,7 @@ public struct Config: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case showUsage, terminalBundleIDs, claude, antigravity
+        case showUsage, showEscKey, showCloseBox, terminalBundleIDs, claude, antigravity
         // Legacy ClaudeBar top-level keys kept as fallback for Claude config.
         case skills, offerSkipPermissions
     }
@@ -82,6 +84,8 @@ public struct Config: Codable, Sendable, Equatable {
         let defaults = Config()
 
         showUsage = try c.decodeIfPresent(Bool.self, forKey: .showUsage) ?? defaults.showUsage
+        showEscKey = try c.decodeIfPresent(Bool.self, forKey: .showEscKey) ?? defaults.showEscKey
+        showCloseBox = try c.decodeIfPresent(Bool.self, forKey: .showCloseBox) ?? defaults.showCloseBox
         terminalBundleIDs = try c.decodeIfPresent([String].self, forKey: .terminalBundleIDs) ?? defaults.terminalBundleIDs
 
         let legacySkills = try c.decodeIfPresent([String].self, forKey: .skills)
@@ -103,6 +107,8 @@ public struct Config: Codable, Sendable, Equatable {
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(showUsage, forKey: .showUsage)
+        try c.encode(showEscKey, forKey: .showEscKey)
+        try c.encode(showCloseBox, forKey: .showCloseBox)
         try c.encode(terminalBundleIDs, forKey: .terminalBundleIDs)
         try c.encode(claude, forKey: .claude)
         try c.encode(antigravity, forKey: .antigravity)

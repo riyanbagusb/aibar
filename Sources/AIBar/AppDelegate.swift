@@ -386,7 +386,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Menu Bar
 
     private func setUpMenuBarItem() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let image = Self.menuBarTemplateIcon()
         image.isTemplate = true
         item.button?.image = image
@@ -399,17 +399,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private static func menuBarTemplateIcon() -> NSImage {
-        NSImage(size: NSSize(width: 18, height: 14), flipped: false) { _ in
-            NSColor.black.setStroke()
-            let rail = NSBezierPath(roundedRect: NSRect(x: 1, y: 2.25, width: 16, height: 9.5), xRadius: 2.8, yRadius: 2.8)
-            rail.lineWidth = 1.4
-            rail.stroke()
-
+        NSImage(size: NSSize(width: 22, height: 16), flipped: false) { _ in
             NSColor.black.setFill()
-            // Left active pill + middle progress bar + right action dot matching AppIcon geometry
-            NSBezierPath(roundedRect: NSRect(x: 2.8, y: 4.2, width: 3.4, height: 5.6), xRadius: 1.0, yRadius: 1.0).fill()
-            NSBezierPath(roundedRect: NSRect(x: 7.4, y: 6.2, width: 4.4, height: 1.6), xRadius: 0.8, yRadius: 0.8).fill()
-            NSBezierPath(roundedRect: NSRect(x: 12.8, y: 4.2, width: 2.4, height: 5.6), xRadius: 0.9, yRadius: 0.9).fill()
+
+            // Mini Touch Bar capsule base matching AppIcon Option A
+            NSBezierPath(roundedRect: NSRect(x: 1.5, y: 1.5, width: 19, height: 3.6), xRadius: 1.6, yRadius: 1.6).fill()
+
+            // Mini Claude pixel buddy on left
+            let bx: CGFloat = 2.2
+            let by: CGFloat = 6.2
+            NSBezierPath(rect: NSRect(x: bx + 0.8, y: by + 1.6, width: 6.4, height: 4.8)).fill()
+            NSBezierPath(rect: NSRect(x: bx, y: by + 2.8, width: 1.0, height: 2.0)).fill()
+            NSBezierPath(rect: NSRect(x: bx + 7.0, y: by + 3.4, width: 1.0, height: 2.2)).fill()
+            for lx in [0.8, 2.4, 4.6, 6.2] as [CGFloat] {
+                NSBezierPath(rect: NSRect(x: bx + lx, y: by, width: 1.0, height: 1.8)).fill()
+            }
+
+            if let c = NSGraphicsContext.current?.cgContext {
+                c.saveGState()
+                c.setBlendMode(.clear)
+                c.fill(CGRect(x: bx + 1.8, y: by + 4.1, width: 1.1, height: 1.1))
+                c.fill(CGRect(x: bx + 5.1, y: by + 4.1, width: 1.1, height: 1.1))
+                c.restoreGState()
+
+                // Mini Antigravity curved arch silhouette on right
+                let p = CGMutablePath()
+                func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: 96.0 - y) }
+                p.move(to: pt(85.973, 89.344))
+                p.addCurve(to: pt(91.880, 83.438), control1: pt(91.223, 93.281), control2: pt(99.098, 90.656))
+                p.addCurve(to: pt(47.910, 4.688), control1: pt(70.223, 62.438), control2: pt(74.817, 4.688))
+                p.addCurve(to: pt(3.942, 83.438), control1: pt(21.005, 4.688), control2: pt(25.598, 62.438))
+                p.addCurve(to: pt(9.848, 89.344), control1: pt(-3.933, 91.312), control2: pt(4.598, 93.281))
+                p.addCurve(to: pt(47.911, 51.280), control1: pt(30.192, 75.563), control2: pt(28.880, 51.280))
+                p.addCurve(to: pt(85.973, 89.343), control1: pt(66.942, 51.280), control2: pt(65.630, 75.562))
+                p.closeSubpath()
+
+                c.saveGState()
+                c.translateBy(x: 16.0, y: 9.7)
+                let sc: CGFloat = 8.2 / 96.0
+                c.scaleBy(x: sc, y: sc)
+                c.translateBy(x: -47.9, y: -48.0)
+                c.addPath(p)
+                c.fillPath()
+                c.restoreGState()
+            }
             return true
         }
     }
